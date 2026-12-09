@@ -1,0 +1,150 @@
+# Builds every variant and runs the smoke test on each. Nothing leaves GitHub unless asked for:
+# images are published to ghcr.io when a tag named after a dsh version is pushed (v0.2.2-rc.5,
+# or vlatest for whichever release "latest" points at), or when the workflow is dispatched with
+# "publish" ticked.
+name: docker
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      dsh_version:
+        description: "dsh version to build: a dist-tag (latest, next, alpha) or an exact version"
+        type: string
+        default: latest
+      publish:
+        description: Push the images to ghcr.io
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A newer push to the same ref replaces the run in progress.
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: app
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [slim, devtools-min, devtools, admin]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Decide which dsh version to build, and whether to publish
+        id: plan
+        env:
+          REQUESTED: ${{ inputs.dsh_version }}
+          PUBLISH_REQUESTED: ${{ inputs.publish }}
+        run: |
+          version="${REQUESTED:-latest}"
+          publish="$PUBLISH_REQUESTED"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          # An exact version is one the smoke test can hold the image to. A dist-tag cannot be:
+          # whatever it points at on the day is the right answer.
+          exact=""
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then exact="$version"; fi
+          echo "exact=$exact" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: dshxd:${{ matrix.variant }}
+          build-args: |
+            DSH_VERSION=${{ steps.plan.outputs.version }}
+            VARIANT=${{ matrix.variant }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=dsh
+          cache-to: type=gha,mode=max,scope=dsh
+
+      - name: Smoke test
+        # An exact version has to come back out of the image unchanged.
+        env:
+          EXPECT_DSH_VERSION: ${{ steps.plan.outputs.exact }}
+        run: scripts/smoke-test.sh dshxd:${{ matrix.variant }} ${{ matrix.variant }}
+
+      - name: Record the dsh version the image was built with
+        id: built
+        run: |
+          version="$(docker run --rm --entrypoint cat "dshxd:${{ matrix.variant }}" /app/dsh-version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "${{ matrix.variant }}: dsh $version (asked for ${{ steps.plan.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to ghcr.io
+        if: steps.plan.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Name the image
+        id: name
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          VARIANT: ${{ matrix.variant }}
+          VERSION: ${{ steps.built.outputs.version }}
+          ASKED_FOR: ${{ steps.plan.outputs.version }}
+        run: |
+          # Registry names have to be lower case.
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dshxd"
+          prefix=""
+          [ "$VARIANT" = slim ] || prefix="$VARIANT-"
+          tags="$image:$prefix$VERSION"
+          # The moving "latest" tags belong to builds that follow the latest release.
+          if [ "$ASKED_FOR" = latest ]; then tags="$tags,$image:${prefix}latest"; fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Add arm64 emulation
+        if: steps.plan.outputs.publish == 'true'
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      # The same build for both platforms, straight to the registry. The amd64 layers come from
+      # the cache of the build that was just tested; arm64 is built here, under emulation, which
+      # is why the smoke test above runs on amd64 only.
+      - name: Publish for amd64 and arm64
+        if: steps.plan.outputs.publish == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.name.outputs.tags }}
+          build-args: |
+            DSH_VERSION=${{ steps.plan.outputs.version }}
+            VARIANT=${{ matrix.variant }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=dsh
+          cache-to: type=gha,mode=max,scope=dsh
