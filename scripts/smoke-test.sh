@@ -1,0 +1,211 @@
+#!/bin/sh
+# Starts a container from an image and checks, end to end, that dsh runs behind the proxy: the
+# page loads, a first visit is signed in, the loopback check is unlocked, and a WebSocket opens.
+#
+#   scripts/smoke-test.sh <image> [variant]
+#
+# variant defaults to the image's org.opencontainers.image.variant label. EXPECT_DSH_VERSION, when
+# set, must match the dsh version in the image.
+#
+# Needs a container engine (docker, or podman) and curl. The one check that needs a WebSocket
+# client runs node inside the container under test, so nothing has to be installed on the host.
+set -eu
+
+IMAGE="$1"
+VARIANT="${2:-}"
+PORT="${SMOKE_PORT:-13080}"
+USER="smoke"
+PASS="s3cret-$(id -u)"
+NAME="dshxd-smoke-$$"
+BASE="http://127.0.0.1:${PORT}"
+WORK="$(mktemp -d)"
+trap '$ENGINE rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+
+ENGINE="${CONTAINER_ENGINE:-$(command -v docker || command -v podman || true)}"
+[ -n "$ENGINE" ] || { echo "smoke-test: no docker or podman found" >&2; exit 2; }
+[ -n "$VARIANT" ] || VARIANT="$("$ENGINE" image inspect -f '{{ index .Config.Labels "org.opencontainers.image.variant" }}' "$IMAGE")"
+
+fail() {
+  echo "  FAIL $*" >&2
+  exit 1
+}
+pass() {
+  echo "  ok   $*"
+}
+# The HTTP status of one request: status <path> [extra curl options]
+status() {
+  path="$1"
+  shift
+  curl -s -o /dev/null -m 30 -w '%{http_code}' "$@" "$BASE$path"
+}
+# A WebSocket opening handshake against the proxy, run from inside the container.
+websocket() {
+  "$ENGINE" exec -i "$NAME" node --input-type=module - "$1" "$2" "$3" < "$WORK/ws.mjs"
+}
+
+cat > "$WORK/ws.mjs" <<'EOF'
+import http from 'node:http';
+// argv[0] is node and argv[1] is "-", because the script arrives on stdin.
+const [authorization, cookie, expected] = process.argv.slice(2);
+const headers = {
+  connection: 'Upgrade',
+  upgrade: 'websocket',
+  'sec-websocket-version': '13',
+  'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+};
+if (authorization) headers.authorization = authorization;
+if (cookie) headers.cookie = cookie;
+const request = http.request({
+  host: '127.0.0.1',
+  port: Number(process.env.PROXY_PORT || 3080),
+  path: '/api/remote.mux',
+  headers,
+});
+const finish = (status) => process.exit(String(status) === expected ? 0 : 1);
+request.on('upgrade', (response, socket) => {
+  socket.destroy();
+  finish(response.statusCode);
+});
+request.on('response', (response) => {
+  response.resume();
+  response.on('end', () => finish(response.statusCode));
+});
+request.on('error', () => finish('error'));
+request.end();
+EOF
+
+echo "smoke-test: $IMAGE (variant: ${VARIANT:-unknown})"
+
+# What the image says about itself
+STAMPED="$("$ENGINE" run --rm --entrypoint cat "$IMAGE" /app/dsh-version)"
+REPORTED="$("$ENGINE" run --rm "$IMAGE" dsh --version)"
+[ "$STAMPED" = "$REPORTED" ] || fail "dsh reports $REPORTED but the image was stamped $STAMPED"
+if [ -n "${EXPECT_DSH_VERSION:-}" ] && [ "$EXPECT_DSH_VERSION" != "$REPORTED" ]; then
+  fail "dsh is $REPORTED, expected $EXPECT_DSH_VERSION"
+fi
+pass "dsh $REPORTED, matching the image stamp${EXPECT_DSH_VERSION:+ and the expected version}"
+
+case "$VARIANT" in
+  slim) TOOLS="" ;;
+  devtools-min) TOOLS="git pnpm uv" ;;
+  devtools | admin) TOOLS="git tmux python3 pnpm uv" ;;
+  *) fail "unknown variant \"$VARIANT\"" ;;
+esac
+if [ -n "$TOOLS" ]; then
+  for tool in $TOOLS; do
+    "$ENGINE" run --rm "$IMAGE" sh -c "command -v $tool" >/dev/null 2>&1 || fail "$TOOLS: $tool is missing"
+  done
+  pass "variant tools present: $TOOLS"
+else
+  "$ENGINE" run --rm "$IMAGE" sh -c 'command -v git || command -v tmux' >/dev/null 2>&1 && fail "slim image carries dev tools"
+  pass "slim image carries no dev tools"
+fi
+
+# Start with Basic Auth on
+"$ENGINE" run -d --name "$NAME" --init -p "127.0.0.1:${PORT}:3080" \
+  -e "PROXY_USERNAME=$USER" -e "PROXY_PASSWORD=$PASS" "$IMAGE" >/dev/null
+
+n=0
+until [ "$(status /__health)" = "200" ]; do
+  n=$((n + 1))
+  [ "$n" -lt 240 ] || fail "the proxy did not become healthy; last status $(status /__health)"
+  sleep 1
+done
+pass "healthy after ${n}s"
+
+credentials="-u $USER:$PASS"
+
+if [ "$VARIANT" = "admin" ]; then
+  # In this mode the console is what has to be up first; dsh follows a few seconds later.
+  n=0
+  until curl -s -m 30 $credentials "$BASE/__admin/api/state" | grep -q '"status":"ready"'; do
+    n=$((n + 1))
+    [ "$n" -lt 240 ] || fail "dsh did not come up behind the console; $(curl -s -m 30 $credentials "$BASE/__admin/api/state")"
+    sleep 1
+  done
+  pass "dsh is running behind the console"
+fi
+
+[ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
+curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"
+pass "requests without credentials are refused with a challenge"
+[ "$(status / -u "$USER:wrong-password")" = "401" ] || fail "a wrong password was accepted"
+pass "a wrong password is refused"
+[ "$(status /manifest.webmanifest)" != "401" ] || fail "a public path demanded credentials"
+pass "public paths are served without credentials"
+
+# First visit, session, page
+: > "$WORK/jar"
+first="$(curl -s -o /dev/null -m 60 -w '%{http_code}' $credentials -c "$WORK/jar" "$BASE/")"
+[ "$first" = "303" ] || fail "a first visit got $first instead of the 303 that signs the browser in"
+COOKIE="$(awk '$6 ~ /^dsh-auth-/ { print $6 "=" $7 }' "$WORK/jar" | tail -n 1)"
+[ -n "$COOKIE" ] || fail "the first visit set no session cookie"
+pass "a first visit is signed in (303 and a session cookie)"
+
+curl -s -m 60 $credentials -b "$WORK/jar" --compressed -o "$WORK/page.html" "$BASE/"
+grep -q '<head' "$WORK/page.html" || fail "the page was not served"
+grep -q 'crypto.randomUUID=function' "$WORK/page.html" || fail "the page reached the browser unrewritten"
+pass "the page is served, rewritten"
+
+# The loopback check in dsh's scripts
+NEEDLE='isLoopbackHostname(pageLocation.hostname)'
+resources="$(grep -o 'plugins/??[^"]*\|assets/[A-Za-z0-9._-]*\.js' "$WORK/page.html" | sed 's/&amp;/\&/g')"
+[ -n "$resources" ] || fail "the page references no scripts"
+count=0
+unlocked=0
+while IFS= read -r resource; do
+  curl -s -m 120 $credentials -b "$WORK/jar" --compressed -o "$WORK/bundle.js" "$BASE/$resource"
+  count=$((count + 1))
+  grep -qF "$NEEDLE" "$WORK/bundle.js" && fail "$resource still carries the loopback check"
+  grep -q 'pageLocation===void 0||true' "$WORK/bundle.js" && unlocked=$((unlocked + 1))
+done <<EOF
+$resources
+EOF
+pass "$count scripts fetched, none still carries the loopback check ($unlocked unlocked)"
+
+# Websocket
+AUTH="Basic $(printf '%s:%s' "$USER" "$PASS" | base64 | tr -d '\n')"
+websocket "$AUTH" "$COOKIE" 101 || fail "the WebSocket did not open for a signed-in browser"
+pass "a WebSocket opens for a signed-in browser"
+websocket "$AUTH" "" 401 || fail "a WebSocket opened without a session"
+pass "a WebSocket without a session is refused"
+websocket "" "$COOKIE" 401 || fail "a WebSocket opened without proxy credentials"
+pass "a WebSocket without proxy credentials is refused"
+
+if [ "$VARIANT" = "admin" ]; then
+  "$ENGINE" exec "$NAME" sh -c 'test -f /app/admin/server.js' || fail "admin variant without the admin console"
+  curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
+  grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the admin console does not report dsh $REPORTED as installed"
+  grep -q '"status":"ready"' "$WORK/state.json" || fail "the admin console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
+  curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the admin page was not served"
+  pass "admin console reports dsh $REPORTED installed and ready, and serves its page"
+fi
+
+# The image's own health check, as the container engine reports it. Docker runs the first probe
+# 30 seconds after the start, so by now it has usually answered.
+if [ -z "$("$ENGINE" image inspect -f '{{ if .Config.Healthcheck }}yes{{ end }}' "$IMAGE")" ]; then
+  fail "the image has no health check (on podman, build it with --format docker)"
+fi
+healthOf() {
+  "$ENGINE" inspect -f '{{ .State.Health.Status }}' "$NAME" 2>/dev/null
+}
+n=0
+until [ "$(healthOf)" = "healthy" ]; do
+  n=$((n + 1))
+  [ "$n" -lt 45 ] || fail "the container engine reports the container as $(healthOf), not healthy"
+  sleep 2
+done
+pass "reported healthy by the container engine"
+
+# Logs and shutdown
+if "$ENGINE" logs "$NAME" 2>&1 | grep -q ' ERROR '; then
+  "$ENGINE" logs "$NAME" 2>&1 | grep ' ERROR ' >&2
+  fail "the container logged an error"
+fi
+pass "no errors in the container log"
+
+"$ENGINE" stop -t 30 "$NAME" >/dev/null
+[ "$("$ENGINE" inspect -f '{{ .State.ExitCode }}' "$NAME")" = "0" ] || fail "the container did not stop cleanly"
+pass "stops cleanly"
+
+echo "smoke-test: $IMAGE passed"
