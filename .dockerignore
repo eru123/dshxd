@@ -1,0 +1,7 @@
+# Allowlist: only what the build copies may enter the build context, so a local .env or
+# anything else in the checkout never leaves the machine.
+*
+!app/
+!scripts/
+app/test/
+**/node_modules/

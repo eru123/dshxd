@@ -1,0 +1,11 @@
+# Local settings and secrets
+.env
+
+# Logs and editor leftovers
+*.log
+*.err
+.idea/
+.vscode/
+
+# Nothing in this repository is installed with npm, but a stray install must not get in the way
+node_modules/
