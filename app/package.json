@@ -1,0 +1,14 @@
+{
+  "name": "dshxd",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Supervisor, reverse proxy and admin console for the dshxd image",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node standalone.js",
+    "test": "node --test 'test/*.test.js'"
+  }
+}
