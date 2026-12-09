@@ -1,0 +1,38 @@
+services:
+  dshxd:
+    build:
+      context: .
+      args:
+        # A dist-tag or an exact version; see .env.example.
+        DSH_VERSION: ${DSH_VERSION:-latest}
+        VARIANT: ${VARIANT:-slim}
+    image: dshxd:${VARIANT:-slim}-${DSH_VERSION:-latest}
+    container_name: dshxd
+    # Reaps the processes dsh leaves behind.
+    init: true
+    restart: unless-stopped
+    # dsh gets ten seconds to shut down before it is killed; the supervisor needs to outlive it.
+    stop_grace_period: 30s
+    ports:
+      - "${BIND:-0.0.0.0}:${PORT:-3080}:3080"
+    # The image carries the same check. It is repeated here because an image built in the OCI
+    # format has none, and that is what a compose build on a podman host produces.
+    healthcheck:
+      test: ["CMD", "node", "/app/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    environment:
+      PROXY_USERNAME: ${PROXY_USERNAME:-}
+      PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+      DSH_ARGS: ${DSH_ARGS:-}
+    volumes:
+      # Settings, profiles, credentials and sessions.
+      - dsh-data:/root/.dsh
+      # The agent's workspace root: mount a project here to work on it.
+      - dsh-workspace:/workspace
+
+volumes:
+  dsh-data:
+  dsh-workspace:
