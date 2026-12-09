@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dshxd admin</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f4f6f9; --card: #ffffff; --line: #dde3ea; --text: #1d2530; --muted: #66717f;
+    --accent: #4338ca; --accent-ink: #ffffff; --ok: #15803d; --bad: #b91c1c; --warn: #a16207;
+    --log: #101827; --log-text: #cdd6e4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0f141a; --card: #171e27; --line: #2a3441; --text: #e6ebf2; --muted: #94a0af;
+      --accent: #818cf8; --accent-ink: #0f141a; --ok: #4ade80; --bad: #f87171; --warn: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px; background: var(--page); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main, header { max-width: 860px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  h2 { margin: 0 0 14px; font-size: 15px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin: 0; }
+  .facts dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  .badge { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 13px; background: var(--line); }
+  .badge[data-state="ready"] { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .badge[data-state="stopped"], .badge[data-state="not installed"] { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .badge[data-state="starting"] { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  label { color: var(--muted); font-size: 13px; }
+  input {
+    flex: 1 1 240px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--page); color: var(--text); font: inherit;
+  }
+  input:invalid:not(:placeholder-shown) { border-color: var(--bad); }
+  button {
+    padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.secondary { background: var(--line); color: var(--text); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tag {
+    padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--page);
+    color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .tag span { color: var(--muted); }
+  .log {
+    margin: 14px 0 0; padding: 12px 14px; min-height: 96px; max-height: 320px; overflow: auto;
+    background: var(--log); color: var(--log-text); border-radius: 8px; white-space: pre-wrap;
+    overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .log:empty::before { content: "Install output appears here."; opacity: 0.6; }
+  .notice { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  .notice:empty { display: none; }
+  .notice.error { color: var(--bad); }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>dshxd admin</h1>
+  <a id="open" href="/">Open dsh</a>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Status</h2>
+    <dl class="facts">
+      <div><dt>Installed</dt><dd id="installed">Loading...</dd></div>
+      <div><dt>dsh</dt><dd><span id="status" class="badge">...</span></dd></div>
+      <div><dt>Bundled with this image</dt><dd id="bundled">-</dd></div>
+      <div><dt>Installed at</dt><dd id="installed-at">-</dd></div>
+    </dl>
+    <div class="actions">
+      <button id="restart" class="secondary" type="button">Restart dsh</button>
+      <button id="install-bundled" type="button" hidden>Install the bundled version</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Install a version</h2>
+    <div id="tags" class="tags"></div>
+    <form id="install">
+      <label for="version">Version or dist-tag</label>
+      <input id="version" list="versions" placeholder="latest" autocomplete="off" spellcheck="false" required>
+      <datalist id="versions"></datalist>
+      <button id="install-button" type="submit">Install</button>
+    </form>
+    <pre id="log" class="log"></pre>
+    <p id="install-notice" class="notice"></p>
+  </section>
+
+  <section class="card">
+    <h2>npm registry</h2>
+    <form id="registry">
+      <label for="registry-url">Registry URL</label>
+      <input id="registry-url" type="url" placeholder="https://registry.npmjs.org/" autocomplete="off" spellcheck="false">
+      <button type="submit">Save</button>
+      <button id="registry-default" class="secondary" type="button">Use the default</button>
+    </form>
+    <p class="notice">Where dsh is downloaded from. A saved address is used first, then the container's <code>NPM_CONFIG_REGISTRY</code>.</p>
+    <p id="registry-notice" class="notice"></p>
+  </section>
+</main>
+
+<script>
+  const byId = (id) => document.getElementById(id);
+  const json = (event) => JSON.parse(event.data);
+  let busy = false;
+
+  function append(text) {
+    const log = byId('log');
+    log.textContent += `${text}\n`;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || `${url} answered ${response.status}`);
+    }
+    return response.json();
+  }
+
+  function notice(id, error) {
+    const element = byId(id);
+    element.textContent = error instanceof Error ? error.message : error || '';
+    element.classList.toggle('error', error instanceof Error);
+  }
+
+  async function refresh() {
+    let state;
+    try {
+      state = await (await fetch('/__admin/api/state')).json();
+    } catch {
+      return;
+    }
+
+    byId('installed').textContent = state.installed || 'not installed';
+    byId('bundled').textContent = state.bundled || 'not recorded';
+    byId('installed-at').textContent = state.installedAt ? new Date(state.installedAt).toLocaleString() : '-';
+    byId('status').textContent = state.status;
+    byId('status').dataset.state = state.status;
+    byId('open').hidden = state.status !== 'ready';
+    byId('restart').disabled = state.status === 'not installed' || state.install.running;
+
+    // The image moved on while the volume kept an older install: say so, and offer the way out.
+    const outdated = state.bundled && state.installed && state.bundled !== state.installed;
+    byId('install-bundled').hidden = !outdated;
+    byId('install-bundled').disabled = state.install.running;
+    byId('install-button').disabled = state.install.running;
+
+    const tags = byId('tags');
+    const known = state.versions.distTags || {};
+    if (tags.dataset.tags !== JSON.stringify(known)) {
+      tags.replaceChildren();
+      for (const [name, version] of Object.entries(known)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tag';
+        button.innerHTML = `${name} <span></span>`;
+        button.querySelector('span').textContent = version;
+        button.addEventListener('click', () => {
+          byId('version').value = name;
+        });
+        tags.append(button);
+      }
+      tags.dataset.tags = JSON.stringify(known);
+      byId('versions').replaceChildren(...state.versions.list.slice().reverse().map((version) => {
+        const option = document.createElement('option');
+        option.value = version;
+        return option;
+      }));
+      notice('install-notice', state.versions.error ? `Versions could not be listed: ${state.versions.error}` : '');
+    }
+    // Left alone while it is being edited.
+    if (document.activeElement !== byId('registry-url')) byId('registry-url').value = state.registry.effective;
+  }
+
+  byId('install').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    notice('install-notice', '');
+    try {
+      await post('/__admin/api/install', { version: byId('version').value.trim() });
+    } catch (error) {
+      notice('install-notice', error);
+    }
+  });
+
+  byId('install-bundled').addEventListener('click', async () => {
+    try {
+      await post('/__admin/api/install', { version: byId('bundled').textContent });
+    } catch (error) {
+      notice('install-notice', error);
+    }
+  });
+
+  byId('restart').addEventListener('click', async () => {
+    const result = await post('/__admin/api/restart', {});
+    if (!result.ok) notice('install-notice', `dsh did not start: ${result.reason}`);
+  });
+
+  byId('registry').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const result = await post('/__admin/api/registry', { registry: byId('registry-url').value.trim() });
+      byId('registry-url').value = result.registry.effective;
+      notice('registry-notice', 'Saved. The next install uses it.');
+    } catch (error) {
+      notice('registry-notice', error);
+    }
+  });
+
+  byId('registry-default').addEventListener('click', async () => {
+    const result = await post('/__admin/api/registry', { registry: '' });
+    byId('registry-url').value = result.registry.effective;
+    notice('registry-notice', 'The saved address was dropped.');
+  });
+
+  // npm's output arrives as it is written.
+  const events = new EventSource('/__admin/api/events');
+  events.addEventListener('start', (event) => {
+    busy = true;
+    byId('log').textContent = '';
+    append(`Installing @deepseek-ai/dsh@${json(event).version} ...`);
+  });
+  events.addEventListener('log', (event) => append(json(event).line));
+  events.addEventListener('done', (event) => {
+    const { ok, version } = json(event);
+    append(ok ? `Installed dsh ${version}.` : 'The install failed.');
+  });
+  events.addEventListener('boot', (event) => {
+    const { ok, reason } = json(event);
+    append(ok ? 'dsh is running.' : `dsh is not running: ${reason}`);
+    busy = false;
+    refresh();
+  });
+
+  refresh();
+  setInterval(() => {
+    if (!busy) refresh();
+  }, 5000);
+</script>
+</body>
+</html>
