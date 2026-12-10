@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { createConsole } from '../admin/console.js';
 import { loadConfig } from '../lib/config.js';
+import { NO_TELEMETRY_PATCH } from '../lib/dsh.js';
 import { createLaunchToken } from '../lib/launch-token.js';
 import { createProxyServer } from '../lib/proxy.js';
 import { createUpstream } from '../lib/upstream.js';
@@ -179,7 +180,8 @@ test('installing a version through the API brings dsh up behind the proxy', asyn
   assert.equal(health.body.dsh, 'ready');
   const page = await request('GET', '/');
   assert.equal(page.status, 200);
-  assert.deepEqual(page.body.args, ['web', '--port', String(dshPort), '--no-open']);
+  assert.deepEqual(page.body.args, ['web', '--patch', NO_TELEMETRY_PATCH, '--port', String(dshPort), '--no-open']);
+  assert.equal(page.body.telemetry, '1', "dsh's own telemetry switch is set");
   assert.equal(page.body.cwd, workdir);
   assert.equal(page.body.password, null, "dsh does not inherit the proxy's password");
 });

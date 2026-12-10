@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 
-// Invoked as: dsh web --port <n> --no-open [extra args]
+// Invoked as: dsh web --patch <overlay> --port <n> --no-open [extra args]
 export const FAKE_DSH = `#!/usr/bin/env node
 const http = require('node:http');
+const portOf = () => Number(process.argv[process.argv.indexOf('--port') + 1]);
 if (process.env.FAKE_DSH_EXIT) {
   console.error('fatal: cannot boot');
   process.exit(Number(process.env.FAKE_DSH_EXIT));
@@ -17,7 +18,7 @@ if (process.env.FAKE_DSH_HANG) {
   console.log('dsh web: starting');
   setInterval(() => {}, 1000);
 } else {
-  const port = Number(process.argv[4]);
+  const port = portOf();
   http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
@@ -26,6 +27,7 @@ if (process.env.FAKE_DSH_HANG) {
       password: process.env.PROXY_PASSWORD ?? null,
       username: process.env.PROXY_USERNAME ?? null,
       token: process.env.DSH_TOKEN ?? null,
+      telemetry: process.env.DSH_TELEMETRY_DISABLED ?? null,
     }));
   }).listen(port, '127.0.0.1', () => {
     // dsh prints its launch line a moment after its port starts answering.

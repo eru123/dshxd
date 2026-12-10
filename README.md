@@ -10,6 +10,7 @@ a launch token on the first visit, and the proxy presents it.
 
 - Debian 13 (trixie) and Node 24, with the official `@deepseek-ai/dsh` package from npm
 - The dsh version is a build input: `latest`, another dist-tag, or an exact version
+- dsh's telemetry is switched off, and the packages behind it are not in the image
 - A console at `/__admin/` that installs and switches dsh versions while the container runs
 - Nothing to install for the proxy itself: it is written against Node's standard library
 
@@ -29,8 +30,7 @@ Then open `http://<host>:3080/`, or `http://<host>:3080/__admin/` for the consol
 downloads about 1.3 GB of packages and takes a few minutes. Later builds reuse those layers as
 long as their inputs are the same. Watch it come up with `docker compose logs -f`.
 
-To run a published image instead of building (the package is private, so [log in to ghcr.io](#releasing) first):
-
+To run a published image instead of building:
 
 ```bash
 docker run -d --name dshxd --init --restart unless-stopped \
@@ -95,6 +95,36 @@ docker build --build-arg DSH_VERSION=0.1.7-rc.2 \
 
 Only add a package once you have looked at what its script does.
 
+## Telemetry
+
+The image ships without dsh's telemetry, in two ways that each hold on their own:
+
+- **Switched off.** Whenever the console starts dsh, it passes `app/lib/no-telemetry.yml` with
+  `--patch`, after every other layer of the profile, and sets `DSH_TELEMETRY_DISABLED=1`, which is
+  dsh's own switch. The overlay switches off four rows: `otel`, `session-telemetry-otel`,
+  `desktop-product-telemetry` and `product-analytics`. Nothing in the profile's own patch layer
+  can switch them back on, because that layer comes first.
+- **Removed.** The build takes the packages behind those rows out of the installation before any
+  layer of the image is made from it: three of dsh's packages, the one only they use, and the ten
+  OpenTelemetry modules. With dsh 0.2.2-rc.5 that is 14 packages and about 16 MB, and they are in
+  no layer of the image.
+
+Before removing anything, the build checks that no code outside those packages loads one of them.
+A newer dsh with another user of them stops the build and names the file, rather than starting
+with a broken package or shipping with the telemetry still in it.
+
+One row is left as dsh ships it. `session-log-deepseek` is not telemetry of its own: it adds a
+session log to requests made through the official DeepSeek API, and Settings has a switch for it.
+To switch it off for the whole image, add this to `app/lib/no-telemetry.yml`:
+
+```yaml
+- id: session-log-deepseek
+  config:
+    enabled: false
+```
+
+The overlay comes last, so the switch in Settings would then have no effect.
+
 ## Admin console
 
 The image serves a console at `/__admin/` that lists the releases on npm, installs the one you
@@ -154,7 +184,8 @@ To erase everything dsh remembers, remove the `dsh-data` volume.
 
 ## How it works
 
-1. The server opens the proxy on `0.0.0.0:3080` and starts `dsh web` on `127.0.0.1:3079`.
+1. The server opens the proxy on `0.0.0.0:3080` and starts `dsh web` on `127.0.0.1:3079`, with the
+   telemetry overlay among its arguments.
 2. Once dsh answers, the proxy carries requests and WebSockets to it.
 3. The proxy checks Basic Auth first, when it is configured.
 4. For a first visit to the page, it performs dsh's launch-token handshake and hands the browser
@@ -199,8 +230,9 @@ The tests run without dsh: they drive the proxy against a stand-in that answers 
 0.2.2 does, and the console against stand-ins for `npm` and `dsh`. The smoke test needs the
 real thing. It takes an image, starts it with Basic Auth on, and checks what is listed above:
 first visit, page, scripts, WebSocket, refusals, what the console reports, the health status the
-container engine reports, and a clean stop. In `EXPECT_DSH_VERSION` it takes a version the image
-has to contain.
+container engine reports, and a clean stop. It also checks that no telemetry package is left in
+the image and that the overlay switches the four rows off. In `EXPECT_DSH_VERSION` it takes a
+version the image has to contain.
 
 With podman, build with `podman build --format docker`. In the OCI image format buildah leaves out
 `HEALTHCHECK`, and the image gets no health status. The compose file sets the same check on the
@@ -278,6 +310,7 @@ app/test/                  the tests and the stand-ins they use
 | dsh exits | the proxy keeps running and answers `502` | the console stays up and shows it, and starts dsh again from the page |
 | Variants | `DEV_TOOLS`, with `admin` as one of its values and tools listed in `.build-variants` | none: one image with the tools and the console |
 | `test` variant | adds one of the author's own plugins | not carried over |
+| Telemetry | on, as dsh ships it | switched off, and the packages removed from the image |
 | Workspace | the image's `/app`, where the proxy's own code is | `/workspace` |
 | Health, tests, CI | none | `/__health`, a test suite, a smoke test, and a workflow |
 

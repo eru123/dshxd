@@ -15,7 +15,7 @@
 
 ARG BASE_IMAGE=node:24-trixie-slim
 
-# Stage 1: install dsh
+# Stage 1: install dsh, and take its telemetry out
 FROM ${BASE_IMAGE} AS dsh
 
 ARG DSH_VERSION=latest
@@ -35,6 +35,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sh /usr/local/bin/install-dsh.sh "${DSH_VERSION}" "${NPM_ALLOW_SCRIPTS}"
+
+# dsh ships telemetry on OpenTelemetry. Its packages are removed here, in the stage whose files
+# are copied into the image, so that they are in no layer of it. The console switches the rows
+# that mount them off whenever it starts dsh.
+# This step refuses, and fails the build, if the dsh being installed has another user of them.
+COPY app/lib/telemetry.js /dshxd/
+RUN node /dshxd/telemetry.js /opt/dsh
 
 # Stage 2: runtime
 FROM ${BASE_IMAGE}
@@ -68,7 +75,10 @@ RUN apt-get update \
     && env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh /tmp/uv-install.sh \
     && rm -f /tmp/uv-install.sh
 
-ENV DSH_WORKDIR=/workspace
+# DSH_TELEMETRY_DISABLED is dsh's own switch for its session telemetry; the console also passes
+# it the overlay that switches every telemetry row off.
+ENV DSH_WORKDIR=/workspace \
+    DSH_TELEMETRY_DISABLED=1
 
 EXPOSE 3080
 

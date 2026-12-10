@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts a container from an image and checks, end to end, that the console has dsh running
 # behind the proxy: the page loads, a first visit is signed in, the loopback check is unlocked,
-# and a WebSocket opens.
+# and a WebSocket opens. It also checks that the image ships without dsh's telemetry.
 #
 #   scripts/smoke-test.sh <image>
 #
@@ -39,6 +39,10 @@ status() {
 # A WebSocket opening handshake against the proxy, run from inside the container.
 websocket() {
   "$ENGINE" exec -i "$NAME" node --input-type=module - "$1" "$2" "$3" < "$WORK/ws.mjs"
+}
+# A command line in the container, with its arguments one per line.
+commandLines() {
+  "$ENGINE" exec "$NAME" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\000" "\n" < "$f"; done'
 }
 
 cat > "$WORK/ws.mjs" <<'EOF'
@@ -89,6 +93,26 @@ for tool in $TOOLS; do
 done
 pass "tools present: $TOOLS"
 
+left="$("$ENGINE" run --rm "$IMAGE" sh -c '
+  M=/opt/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules
+  for p in @opentelemetry @deepseek-ai/dsh-otel @deepseek-ai/dsh-host-product-telemetry-otel @deepseek-ai/dsh-session-telemetry-otel @deepseek-ai/dsh-session-telemetry; do
+    [ -e "$M/$p" ] && echo "still in the image: $p"
+    true
+  done' 2>&1)" || fail "the telemetry check did not run: $left"
+[ -z "$left" ] || fail "$left"
+pass "no telemetry package in the image"
+
+# The overlay the console starts dsh with, shown over the profile the image ships.
+"$ENGINE" run --rm "$IMAGE" dsh --profile web --patch /app/lib/no-telemetry.yml --dump-config > "$WORK/dump.yml" 2> "$WORK/dump.err"
+[ ! -s "$WORK/dump.err" ] || fail "dsh complained about the profile: $(head -3 "$WORK/dump.err")"
+for row in otel session-telemetry-otel desktop-product-telemetry product-analytics; do
+  awk -v id="$row" '
+    /^- id: / { found = found || ($0 == "- id: " id); onrow = ($0 == "- id: " id) }
+    onrow && $0 == "  disabled: true" { on = 1 }
+    END { exit !(found && on) }' "$WORK/dump.yml" || fail "the overlay leaves the $row row on"
+done
+pass "the overlay switches the four telemetry rows off"
+
 # Start with Basic Auth on
 "$ENGINE" run -d --name "$NAME" --init -p "127.0.0.1:${PORT}:3080" \
   -e "PROXY_USERNAME=$USER" -e "PROXY_PASSWORD=$PASS" "$IMAGE" >/dev/null
@@ -111,6 +135,11 @@ until curl -s -m 30 $credentials "$BASE/__admin/api/state" | grep -q '"status":"
   sleep 1
 done
 pass "dsh is running behind the console"
+
+# dsh was started with the overlay and with dsh's own telemetry switch
+commandLines > "$WORK/cmdline.txt"
+grep -qx "/app/lib/no-telemetry.yml" "$WORK/cmdline.txt" || fail "the running dsh was not started with the telemetry overlay"
+pass "the running dsh carries the telemetry overlay"
 
 [ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
 curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"

@@ -1,0 +1,14 @@
+# The telemetry rows of a dsh profile, switched off. The console passes this file to dsh with
+# --patch after every other layer, so nothing in the profile can switch them back on.
+#
+# telemetry.js removes the packages behind the first three rows from the image. The fourth is the
+# browser half of the desktop product analytics; its package stays, because dsh's client code
+# imports it, and the row is what makes it run.
+- id: otel
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
