@@ -2,12 +2,17 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
 // How long dsh gets to shut down cleanly before it is killed.
 const STOP_GRACE_MS = 10_000;
 const READY_POLL_MS = 500;
 // How long to wait for dsh's launch line once its port answers.
 const TOKEN_GRACE_MS = 5_000;
+
+// Switches every telemetry row off, whatever the profile says. The packages behind most of them
+// are not in the image (telemetry.js), so dsh must never get as far as mounting them.
+export const NO_TELEMETRY_PATCH = fileURLToPath(new URL('./no-telemetry.yml', import.meta.url));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,7 +31,9 @@ function dshEnvironment(env) {
   // The agent's shell tool inherits this environment, so it gets neither the proxy's password
   // nor its launch token.
   const { PROXY_USERNAME, PROXY_PASSWORD, DSH_TOKEN, ...rest } = env;
-  return rest;
+  // dsh's own switch for its session telemetry. The patch file already switches that row off;
+  // this is the second, independent switch, so it is set whatever the container was started with.
+  return { ...rest, DSH_TELEMETRY_DISABLED: '1' };
 }
 /** True as soon as the port answers with anything at all, the 401 of an anonymous request included. */
 function isListening(port) {
@@ -43,7 +50,9 @@ function isListening(port) {
  */
 export function startDsh({ port, bin = 'dsh', args = [], cwd, token, log, output, env = process.env }) {
   mkdirSync(cwd, { recursive: true });
-  const command = [bin, 'web', '--port', String(port), '--no-open', ...args];
+  // dsh takes its own options, --patch among them, right after the profile name; what follows the
+  // first app argument belongs to the app. So no extra argument can name a later overlay.
+  const command = [bin, 'web', '--patch', NO_TELEMETRY_PATCH, '--port', String(port), '--no-open', ...args];
   log.info(`starting: ${command.join(' ')} (workspace ${cwd})`);
 
   const child = spawn(command[0], command.slice(1), {

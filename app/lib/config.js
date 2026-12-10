@@ -2,6 +2,8 @@
  * Settings read once from the environment. Every value has a default that matches a plain
  * `docker run` of the image.
  */
+import { homedir } from 'node:os';
+import path from 'node:path';
 
 const DEFAULT_ALLOW_SCRIPTS = '@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs';
 
@@ -38,7 +40,7 @@ export function loadConfig(env = process.env) {
     dshPort: port('DSH_PORT', env, 3079),
     // The proxy listens here on every interface; it is the port worth publishing.
     proxyPort: port('PROXY_PORT', env, 3080),
-    // How long dsh gets to start listening before the container gives up.
+    // How long dsh gets to start listening before the start is given up.
     startupTimeoutMs: seconds('DSH_STARTUP_TIMEOUT', env, 120) * 1000,
     // Basic Auth is on only when both values are set.
     username: env.PROXY_USERNAME || '',
@@ -47,6 +49,10 @@ export function loadConfig(env = process.env) {
     installDir: env.DSH_INSTALL_DIR || '/opt/dsh',
     // dsh uses the directory it is started in as the agent's workspace root.
     workdir: env.DSH_WORKDIR || '/workspace',
+    // Where dsh keeps profiles and sessions. The built-in plugins are linked into its web profile.
+    home: env.DSH_HOME?.trim() || path.join(homedir(), '.dsh'),
+    // The plugins the image ships with, checked out at build time.
+    pluginsDir: env.DSH_PLUGINS_DIR || '/opt/dsh-plugins',
     // Extra arguments appended to `dsh web`.
     dshArgs: splitArgs(env.DSH_ARGS || ''),
     // A launch token given by hand, instead of the one read from dsh's output.

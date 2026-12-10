@@ -1,14 +1,17 @@
 // Drives the admin console end to end with the npm and dsh stand-ins: an empty install directory
 // becomes a running dsh through the same API the page uses, a failed install leaves the previous
-// version running, and only same-origin requests may change anything.
+// version running, the image's own changes are applied before dsh starts, and only same-origin
+// requests may change anything.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { createConsole } from '../admin/console.js';
 import { loadConfig } from '../lib/config.js';
+import { NO_TELEMETRY_PATCH } from '../lib/dsh.js';
 import { createLaunchToken } from '../lib/launch-token.js';
+import { BUILTIN_PLUGINS, CORE_PATCHES } from '../lib/plugins.js';
 import { createProxyServer } from '../lib/proxy.js';
 import { createUpstream } from '../lib/upstream.js';
 import { close, freePort, listen, quiet, until, writeStandIns } from './stand-ins.js';
@@ -16,6 +19,9 @@ import { close, freePort, listen, quiet, until, writeStandIns } from './stand-in
 const standIns = writeStandIns();
 const installDir = path.join(standIns.directory, 'dsh');
 const workdir = path.join(standIns.directory, 'workspace');
+const home = path.join(standIns.directory, 'home');
+const pluginsDir = path.join(standIns.directory, 'plugins-checkout');
+const COMMIT = '00a14cc29d0f3fcb1bd0e4f2ec9e7d4e8c1a5b60';
 const settingsFile = path.join(installDir, '.dshxd', 'state.json');
 const json = { 'content-type': 'application/json' };
 
@@ -81,8 +87,13 @@ before(async () => {
   const token = createLaunchToken();
   const upstream = createUpstream({ port: dshPort, halfCloseGraceMs: 100 });
   // dsh is started on the same port the proxy forwards to.
-  const config = { ...loadConfig({ DSH_PORT: String(dshPort) }), installDir, workdir, startupTimeoutMs: 15_000 };
-  admin = createConsole({ config, upstream, token, log: quiet, env: process.env, npm: standIns.npm, bundledVersionFile: stamp });
+  const config = {
+    ...loadConfig({ DSH_PORT: String(dshPort), DSH_HOME: home, DSH_PLUGINS_DIR: pluginsDir }),
+    installDir,
+    workdir,
+    startupTimeoutMs: 15_000,
+  };
+  admin = createConsole({ config, upstream, token, log: quiet, env: process.env, npm: standIns.npm, bundledVersionFile: stamp, commit: COMMIT });
   proxy = createProxyServer({ config: {}, upstream, token, route: admin.route });
   proxyPort = await listen(proxy.server);
 
@@ -104,7 +115,7 @@ after(async () => {
 test('with nothing installed, the console serves its page and points the way there', async () => {
   const health = await request('GET', '/__health');
   assert.equal(health.status, 200);
-  assert.deepEqual(health.body, { ok: true, mode: 'admin', dsh: 'not installed' });
+  assert.deepEqual(health.body, { ok: true, dsh: 'not installed' });
 
   const redirect = await request('GET', '/');
   assert.equal(redirect.status, 302);
@@ -124,6 +135,7 @@ test('with nothing installed, the console serves its page and points the way the
   assert.equal(body.installed, null);
   assert.equal(body.status, 'not installed');
   assert.equal(body.bundled, '1.5.0');
+  assert.deepEqual(body.customization, { commit: COMMIT, plugins: null, problems: [] }, 'nothing was done to dsh yet');
   assert.equal(body.versions.distTags.latest, '2.0.0');
   assert.equal(body.versions.error, null);
   assert.deepEqual(body.registry, { default: 'https://registry.npmjs.org/', saved: null, effective: 'https://registry.npmjs.org/' });
@@ -179,7 +191,8 @@ test('installing a version through the API brings dsh up behind the proxy', asyn
   assert.equal(health.body.dsh, 'ready');
   const page = await request('GET', '/');
   assert.equal(page.status, 200);
-  assert.deepEqual(page.body.args, ['web', '--port', String(dshPort), '--no-open']);
+  assert.deepEqual(page.body.args, ['web', '--patch', NO_TELEMETRY_PATCH, '--port', String(dshPort), '--no-open']);
+  assert.equal(page.body.telemetry, '1', "dsh's own telemetry switch is set");
   assert.equal(page.body.cwd, workdir);
   assert.equal(page.body.password, null, "dsh does not inherit the proxy's password");
 });
@@ -188,6 +201,51 @@ test('restart stops dsh and starts it again', async () => {
   const restarted = await request('POST', '/__admin/api/restart', { body: {} });
   assert.deepEqual(restarted.body, { ok: true });
   assert.equal(admin.snapshot().status, 'ready');
+});
+
+test('before dsh starts, telemetry goes and the built-in plugins go into the profile', async () => {
+  // What an installation made without this image would hold, and what an image holds beside it.
+  const modules = path.join(installDir, 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules');
+  const put = (file, content) => {
+    mkdirSync(path.dirname(path.join(modules, file)), { recursive: true });
+    writeFileSync(path.join(modules, file), content);
+  };
+  put('@deepseek-ai/dsh-otel/package.json', '{"name":"@deepseek-ai/dsh-otel"}');
+  put('@deepseek-ai/dsh-otel/lib/index.js', "import '@opentelemetry/api';");
+  put('@opentelemetry/api/index.js', 'module.exports = {};');
+  for (const plugin of BUILTIN_PLUGINS) {
+    mkdirSync(path.join(pluginsDir, 'plugins', plugin), { recursive: true });
+    writeFileSync(path.join(pluginsDir, 'plugins', plugin, 'package.json'), JSON.stringify({ name: `@local/${plugin}` }));
+  }
+  for (const script of CORE_PATCHES) {
+    mkdirSync(path.dirname(path.join(pluginsDir, script)), { recursive: true });
+    writeFileSync(path.join(pluginsDir, script), "console.log('already in place');");
+  }
+
+  assert.deepEqual((await request('POST', '/__admin/api/restart', { body: {} })).body, { ok: true });
+  assert.equal(existsSync(path.join(modules, '@opentelemetry')), false, 'telemetry was removed first');
+  const { dependencies, dsh } = JSON.parse(readFileSync(path.join(home, 'profiles', 'web', 'package.json'), 'utf8'));
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(dependencies).slice(0, 1)),
+    { '@local/dsh-usage': `link:${path.join(pluginsDir, 'plugins', 'dsh-usage')}` },
+  );
+  assert.equal(Object.keys(dependencies).length, BUILTIN_PLUGINS.length);
+  assert.deepEqual(dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...BUILTIN_PLUGINS.map((plugin) => `@local/${plugin}`)]);
+
+  const { body } = await request('GET', '/__admin/api/state');
+  assert.deepEqual(body.customization, { commit: COMMIT, plugins: 10, problems: [] });
+  assert.equal(body.status, 'ready');
+});
+
+test('a step that cannot be done is shown on the console, and dsh still starts', async () => {
+  writeFileSync(path.join(pluginsDir, CORE_PATCHES[0]), "console.error('Error: expected exactly one known form'); process.exit(1);");
+
+  assert.deepEqual((await request('POST', '/__admin/api/restart', { body: {} })).body, { ok: true });
+  const { body } = await request('GET', '/__admin/api/state');
+  assert.equal(body.status, 'ready');
+  assert.equal(body.customization.problems.length, 1);
+  assert.match(body.customization.problems[0], /^a core patch failed: .*core-patches\/input-triggers\.mjs exited with status 1\nError: expected exactly one known form$/);
+  assert.equal(body.customization.plugins, 10, 'the step after it still ran');
 });
 
 test('the registry can be changed, and it is the one npm is pointed at', async () => {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { loadConfig, splitArgs } from '../lib/config.js';
 
@@ -9,6 +11,8 @@ test('defaults match a plain docker run of the image', () => {
   assert.equal(config.startupTimeoutMs, 120_000);
   assert.equal(config.installDir, '/opt/dsh');
   assert.equal(config.workdir, '/workspace');
+  assert.equal(config.home, path.join(homedir(), '.dsh'));
+  assert.equal(config.pluginsDir, '/opt/dsh-plugins');
   assert.equal(config.registry, 'https://registry.npmjs.org/');
   assert.deepEqual(config.dshArgs, []);
   assert.equal(config.authEnabled, false);
@@ -23,6 +27,8 @@ test('the environment overrides every setting', () => {
     PROXY_PASSWORD: 's3cret',
     DSH_INSTALL_DIR: '/srv/dsh',
     DSH_WORKDIR: '/projects',
+    DSH_HOME: '/data/dsh',
+    DSH_PLUGINS_DIR: '/data/plugins',
     NPM_CONFIG_REGISTRY: 'https://mirror.example/',
     DSH_ARGS: '--trusted-host dsh.lan --public-url "https://dsh.lan/"',
   });
@@ -32,8 +38,14 @@ test('the environment overrides every setting', () => {
   assert.equal(config.authEnabled, true);
   assert.equal(config.installDir, '/srv/dsh');
   assert.equal(config.workdir, '/projects');
+  assert.equal(config.home, '/data/dsh');
+  assert.equal(config.pluginsDir, '/data/plugins');
   assert.equal(config.registry, 'https://mirror.example/');
   assert.deepEqual(config.dshArgs, ['--trusted-host', 'dsh.lan', '--public-url', 'https://dsh.lan/']);
+});
+
+test('a blank DSH_HOME means the default, the way dsh reads it', () => {
+  assert.equal(loadConfig({ DSH_HOME: '  ' }).home, path.join(homedir(), '.dsh'));
 });
 
 test('auth needs both a username and a password', () => {

@@ -113,7 +113,7 @@ test('installDsh refuses a version that is not a dist-tag or a version before ru
   await assert.rejects(installDsh({ installDir: '/unused', version: '--registry=evil', registry: '', allowScripts: '', npm: standIns.npm }), /not a dist-tag or a version/);
 });
 
-test('installDsh surfaces a failed install', async () => {
+test('installDsh reports a failed install with npm\'s own error output', async () => {
   process.env.FAKE_NPM_INSTALL_FAILS = '1';
   try {
     await assert.rejects(

@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Supervisor, reverse proxy and admin console for the dshxd image",
+  "license": "MIT",
+  "description": "Reverse proxy and admin console for the dshxd image",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "start": "node standalone.js",
+    "start": "node admin/server.js",
     "test": "node --test 'test/*.test.js'"
   }
 }

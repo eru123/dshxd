@@ -14,8 +14,8 @@ export const PUBLIC_PATHS = new Set([
 
 function equal(a, b) {
   if (a.length === 0 || b.length === 0) return false;
-  // The first comparison only does work: comparing two buffers of different lengths would reveal
-  // the length, so the answer is taken from the second, same-length comparison alone.
+  // The first comparison only burns time. Comparing buffers of different lengths would reveal the
+  // length, so the answer comes from the second one, between two buffers of the same length.
   return timingSafeEqual(a, a) && a.length === b.length && timingSafeEqual(a, b);
 }
 

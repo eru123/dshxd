@@ -10,7 +10,10 @@ a launch token on the first visit, and the proxy presents it.
 
 - Debian 13 (trixie) and Node 24, with the official `@deepseek-ai/dsh` package from npm
 - The dsh version is a build input: `latest`, another dist-tag, or an exact version
-- Four variants: `slim`, `devtools-min`, `devtools`, `admin`
+- dsh's telemetry is switched off, and the packages behind it are not in the image
+- The plugins from [eru123/dsh-plugins](https://github.com/eru123/dsh-plugins) are built in, which
+  is why the UI calls itself SKIDDPH Harness
+- A console at `/__admin/` that installs and switches dsh versions while the container runs
 - Nothing to install for the proxy itself: it is written against Node's standard library
 
 A re-creation, in English only, of [smanx/deepseek-harness-docker](https://github.com/smanx/deepseek-harness-docker).
@@ -25,17 +28,18 @@ cp .env.example .env       # set PROXY_USERNAME and PROXY_PASSWORD before the ne
 docker compose up -d --build
 ```
 
-Then open `http://<host>:3080/`. The first build downloads about 1.3 GB of packages and takes a
-few minutes. Later builds reuse those layers as long as their inputs are the same. Watch it come
-up with `docker compose logs -f`.
+Then open `http://<host>:3080/`, or `http://<host>:3080/__admin/` for the console. The first build
+downloads about 1.3 GB of packages and takes a few minutes. Later builds reuse those layers as
+long as their inputs are the same. Watch it come up with `docker compose logs -f`.
 
-To run a published image instead of building:
+To run a published image instead of building (the package is private, so [log in to ghcr.io](#releasing) first):
 
 ```bash
 docker run -d --name dshxd --init --restart unless-stopped \
   -p 3080:3080 \
   -v dsh-data:/root/.dsh \
   -v dsh-workspace:/workspace \
+  -v dsh-install:/opt/dsh \
   -e PROXY_USERNAME=yourname -e PROXY_PASSWORD=yourpassword \
   ghcr.io/eru123/dshxd:latest
 ```
@@ -93,111 +97,168 @@ docker build --build-arg DSH_VERSION=0.1.7-rc.2 \
 
 Only add a package once you have looked at what its script does.
 
-## Variants
+## Telemetry
 
-| `VARIANT`      | Contents                                                                                       |
-|----------------|------------------------------------------------------------------------------------------------|
-| `slim`         | dsh and the proxy. The default, and the smallest image.                                        |
-| `devtools-min` | `slim` plus git, curl, wget, nano, jq, procps, unzip, pnpm, uv                                  |
-| `devtools`     | `devtools-min` plus vim, openssh-client, zip, htop, tmux, tree, openssl, python3, build-essential, bash-completion |
-| `admin`        | `devtools` plus the admin console, which installs and switches dsh versions while the container runs |
+The image ships without dsh's telemetry, in two ways that each hold on their own:
 
-pnpm is what `dsh` manages plugins with, and uv runs the `uvx`-launched MCP servers that many
-plugins use.
+- **Switched off.** Whenever the console starts dsh, it passes `app/lib/no-telemetry.yml` with
+  `--patch`, after every other layer of the profile, and sets `DSH_TELEMETRY_DISABLED=1`, which is
+  dsh's own switch. The overlay switches off four rows: `otel`, `session-telemetry-otel`,
+  `desktop-product-telemetry` and `product-analytics`. Nothing in the profile's own patch layer
+  can switch them back on, because that layer comes first.
+- **Removed.** The build takes the packages behind those rows out of the installation before any
+  layer of the image is made from it: three of dsh's packages, the one only they use, and the ten
+  OpenTelemetry modules. With dsh 0.2.2-rc.5 that is 14 packages and about 16 MB, and they are in
+  no layer of the image.
 
-```bash
-docker build --build-arg VARIANT=devtools -t dshxd:devtools .
+Before removing anything, the build checks that no code outside those packages loads one of them.
+A newer dsh with another user of them stops the build and names the file, rather than starting
+with a broken package or shipping with the telemetry still in it.
+
+A version installed later from the console arrives with its telemetry again, so the console
+repeats both steps before it starts dsh. Whatever could not be done is listed on the console page
+and logged as an error.
+
+One row is left as dsh ships it. `session-log-deepseek` is not telemetry of its own: it adds a
+session log to requests made through the official DeepSeek API, and Settings has a switch for it.
+To switch it off for the whole image, add this to `app/lib/no-telemetry.yml`:
+
+```yaml
+- id: session-log-deepseek
+  config:
+    enabled: false
 ```
 
-### The admin variant
+The overlay comes last, so the switch in Settings would then have no effect.
 
-The `admin` variant serves a console at `/__admin/` that lists the releases on npm, installs the
-one you pick, restarts dsh, and changes the npm registry. Installing stops dsh first, streams
-npm's output to the page, and starts dsh again. If the install fails, the page shows npm's reason
-and the previous version goes back up.
+## Built-in plugins
 
-It installs into `/opt/dsh`, so give that directory a volume:
+The image comes with the plugins from [eru123/dsh-plugins](https://github.com/eru123/dsh-plugins)
+already in its `web` profile. Between them they turn the UI into SKIDDPH Harness: the mark, the
+name, the favicons and the icons of an installed app, and the wording in dsh's client bundles.
+The others add a dispatcher, session and skill mentions, sidebar tweaks, a usage report, session
+archiving, web search through SearXNG, the SKIDDPH writing style, and the `/apps` path.
 
-```bash
-docker run -d --name dshxd --init --restart unless-stopped \
-  -p 3080:3080 \
-  -v dsh-data:/root/.dsh \
-  -v dsh-install:/opt/dsh \
-  -e PROXY_USERNAME=yourname -e PROXY_PASSWORD=yourpassword \
-  dshxd:admin
-```
+How it is put together:
 
-With docker compose, add the second file:
+- The build checks the repository out at one commit (`PLUGINS_REF`) into `/opt/dsh-plugins`, and
+  records the commit in `/app/plugins-commit`.
+- Each plugin directory gets a `node_modules` link to dsh's packages, which is how the plugins
+  import them.
+- The six patch scripts the repository ships with are run against dsh's client bundles. They edit
+  dsh's own files, keep a copy of each with `.orig` appended, and are safe to repeat.
+- The plugins are linked into the profile with dsh's own command, `dsh plugin --profile web add`,
+  so the profile ends up the way the Plugins page leaves it: a `link:` dependency and a place in
+  the bundle list for each.
+- `/usr/local/lib/node_modules/@deepseek-ai/dsh` is a link to the installation in `/opt/dsh`. It is
+  the path upstream's image keeps dsh under, which the patch scripts name and which a profile
+  carried over from that image links to.
 
-```bash
-VARIANT=admin docker compose -f docker-compose.yml -f docker-compose.admin.yml up -d --build
-```
+A fresh `/root/.dsh` volume holds the profile from the start. With any other `/root/.dsh`, the
+console adds the plugins the profile lacks before it starts dsh, and it repeats the patches after
+a version installed from the console. A plugin the profile already holds is left alone: it can be
+switched off on the Plugins page, and it stays off. Removing one does not stick, since the next
+start adds it again.
 
-A fresh volume is filled from the image, so the version the image was built with is installed
-from the start. Later, a newer image does not replace what the volume holds. The console shows
-both versions and offers to install the bundled one.
+`@local/mcp-searxng` starts the `mcp-searxng` search server from `/usr/local/node-26/bin`, where
+upstream's image keeps global npm packages. The build installs that package there
+(`MCP_SEARXNG_VERSION`). The SearXNG instance it asks is the one the plugin names.
+
+To take a newer commit of the plugins, change `PLUGINS_REF` and rebuild. A new dsh version can
+change the bundles the patch scripts edit. A patch that no longer finds its text fails, which
+fails the build. After an install from the console it is shown there instead, and dsh still starts.
+
+## Admin console
+
+The image serves a console at `/__admin/` that lists the releases on npm, installs the one you
+pick, restarts dsh, and changes the npm registry. Installing stops dsh first, streams npm's output
+to the page, and starts dsh again. If the install fails, the page shows npm's reason and the
+previous version goes back up.
+
+It installs into `/opt/dsh`, so give that directory a volume, as the `docker run` example above
+and the compose file do. A fresh volume is filled from the image, so the version the image was
+built with is installed from the start. Later, a newer image does not replace what the volume
+holds. The console shows both versions and offers to install the bundled one.
+
+The image also carries tools for the agent's shell: git, curl, wget, nano, jq, procps, unzip, vim,
+openssh-client, zip, htop, tmux, tree, openssl, build-essential, bash-completion, ripgrep and
+sqlite3. pnpm is what `dsh` manages plugins with, and uv runs the `uvx`-launched MCP servers that
+many plugins use.
+
+Python 3 comes with pip, with `python3 -m venv`, and with the headers for compiling an extension.
+The system Python is closed to pip, as Debian ships it (PEP 668): install into a virtual
+environment, or let uv make one (`uv venv`, `uv pip install`, `uvx`). `UV_LINK_MODE=copy` is set,
+because the workspace is usually a volume and uv cannot hardlink from its cache into one.
+
+Not in the image: the GitHub CLI, cloud CLIs, the Docker CLI, Go, Rust, Java, ffmpeg, ImageMagick
+and Chromium. dsh needs none of them: it ships its own ripgrep, and a LibreOffice engine on
+WebAssembly for Office files. Its sandbox would prefer bubblewrap, which cannot create its
+namespaces inside a container like this one, and falls back to Landlock, which works there.
 
 ## Configuration
 
 Settings come from the environment. Compose reads them from `.env`.
 
-| Variable               | Default   | Meaning                                                                                     |
-|------------------------|-----------|---------------------------------------------------------------------------------------------|
-| `PROXY_USERNAME`       | unset     | Basic Auth username. Auth is on only when this and `PROXY_PASSWORD` are both set.            |
-| `PROXY_PASSWORD`       | unset     | Basic Auth password.                                                                        |
-| `DSH_PORT`             | `3079`    | Where dsh listens, inside the container on `127.0.0.1`.                                      |
-| `PROXY_PORT`           | `3080`    | Where the proxy listens, on every interface. This is the port to publish.                    |
-| `DSH_WORKDIR`          | `/workspace` | dsh treats the directory it starts in as the agent's workspace root. Mount a project here. |
-| `DSH_ARGS`             | unset     | Extra arguments for `dsh web`, for example `--trusted-host dsh.lan`.                         |
-| `DSH_STARTUP_TIMEOUT`  | `120`     | Seconds dsh gets to start listening before the container gives up.                           |
-| `DSH_TOKEN`            | unset     | A launch token given by hand. Without it, the token is read from what dsh prints.           |
-| `DSHXD_MODE`           | by variant | `standalone` or `admin`. The admin variant defaults to `admin`, the others to `standalone`.  |
-
-The admin variant also reads:
-
-| Variable              | Default                      | Meaning                                                  |
-|-----------------------|------------------------------|----------------------------------------------------------|
-| `DSH_INSTALL_DIR`     | `/opt/dsh`                   | Where dsh is installed. Mount a volume here.             |
-| `NPM_CONFIG_REGISTRY` | `https://registry.npmjs.org/`| Registry for installing dsh. A registry saved on the admin page takes precedence. |
-| `NPM_ALLOW_SCRIPTS`   | the 0.2.x list               | Packages allowed to run install scripts during an install. |
+| Variable               | Default                       | Meaning                                                                     |
+|------------------------|-------------------------------|-----------------------------------------------------------------------------|
+| `PROXY_USERNAME`       | unset                         | Basic Auth username. Auth is on only when this and `PROXY_PASSWORD` are both set. |
+| `PROXY_PASSWORD`       | unset                         | Basic Auth password.                                                        |
+| `DSH_PORT`             | `3079`                        | Where dsh listens, inside the container on `127.0.0.1`.                      |
+| `PROXY_PORT`           | `3080`                        | Where the proxy listens, on every interface. This is the port to publish.    |
+| `DSH_WORKDIR`          | `/workspace`                  | dsh treats the directory it starts in as the agent's workspace root. Mount a project here. |
+| `DSH_ARGS`             | unset                         | Extra arguments for `dsh web`, for example `--trusted-host dsh.lan`.         |
+| `DSH_STARTUP_TIMEOUT`  | `120`                         | Seconds dsh gets to start listening before the start is given up.            |
+| `DSH_TOKEN`            | unset                         | A launch token given by hand. Without it, the token is read from what dsh prints. |
+| `DSH_INSTALL_DIR`      | `/opt/dsh`                    | Where dsh is installed. Mount a volume here.                                 |
+| `DSH_HOME`             | `/root/.dsh`                  | Where dsh keeps its profile and sessions. The built-in plugins go into its `web` profile. |
+| `DSH_PLUGINS_DIR`      | `/opt/dsh-plugins`            | The plugins the image ships with.                                             |
+| `NPM_CONFIG_REGISTRY`  | `https://registry.npmjs.org/` | Registry for installing dsh. A registry saved on the console takes precedence. |
+| `NPM_ALLOW_SCRIPTS`    | the 0.2.x list                | Packages allowed to run install scripts during an install.                   |
 
 ## Build inputs
 
-| Build arg           | Default                                   | Meaning                                       |
-|---------------------|-------------------------------------------|-----------------------------------------------|
-| `DSH_VERSION`       | `latest`                                  | A dist-tag or an exact version.               |
-| `VARIANT`           | `slim`                                    | See the table above.                          |
-| `BASE_IMAGE`        | `node:24-trixie-slim`                     | Node image for both build stages. dsh needs Node 24.9 or newer. |
-| `NPM_REGISTRY`      | `https://registry.npmjs.org/`             | Registry used to resolve and download dsh.    |
-| `NPM_ALLOW_SCRIPTS` | the 0.2.x list                            | Packages allowed to run install scripts.      |
-| `PNPM_VERSION`      | `12.28.0`                                 | pnpm release for the tooled variants.         |
-| `UV_VERSION`        | `0.13.13`                                 | uv release for the tooled variants.           |
-| `VCS_REF`           | unset                                     | Commit the image was built from, kept as a label. |
+| Build arg             | Default                       | Meaning                                       |
+|-----------------------|-------------------------------|-----------------------------------------------|
+| `DSH_VERSION`         | `latest`                      | A dist-tag or an exact version.               |
+| `BASE_IMAGE`          | `node:24-trixie-slim`         | Node image for both build stages. dsh needs Node 24.9 or newer. |
+| `NPM_REGISTRY`        | `https://registry.npmjs.org/` | Registry used to resolve and download dsh.    |
+| `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
+| `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
+| `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
+| `PLUGINS_REF`         | commit `00a14cc` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
+| `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
 ## Data
 
 | Path          | Holds                                                                     |
 |---------------|---------------------------------------------------------------------------|
-| `/root/.dsh`  | Settings, profiles, credentials, and sessions. Mount `dsh-data:/root/.dsh`. |
+| `/root/.dsh`  | Settings, profiles, credentials, and sessions. Mount `dsh-data:/root/.dsh`. The profile links the plugins into the image, so it needs no plugins of its own. |
 | `/workspace`  | The agent's workspace root.                                               |
-| `/opt/dsh`    | The installed dsh. Only the `admin` variant needs a volume here.          |
+| `/opt/dsh`    | The installed dsh. Mount `dsh-install:/opt/dsh`, so that a version installed from the console outlives the container. |
 
 To erase everything dsh remembers, remove the `dsh-data` volume.
 
 ## How it works
 
-1. The supervisor starts `dsh web` on `127.0.0.1:3079` and waits until it answers.
-2. It opens the proxy on `0.0.0.0:3080` and carries requests and WebSockets to dsh.
-3. The proxy checks Basic Auth first, when it is configured.
-4. For a first visit to the page, it performs dsh's launch-token handshake and hands the browser
+1. Before it starts dsh, the server does to the installation what the image did at build time:
+   it removes the telemetry packages, runs the plugins' patch scripts, and adds the built-in
+   plugins the profile lacks. Repeating it takes under a second when everything is in place. A
+   step that fails is shown on the console and does not stop the rest.
+2. The server opens the proxy on `0.0.0.0:3080` and starts `dsh web` on `127.0.0.1:3079`, with the
+   telemetry overlay among its arguments.
+3. Once dsh answers, the proxy carries requests and WebSockets to it.
+4. The proxy checks Basic Auth first, when it is configured.
+5. For a first visit to the page, it performs dsh's launch-token handshake and hands the browser
    its session cookie. The token itself stays in the container.
-5. In dsh's JavaScript it replaces one check, so that the settings features work when the page is
+6. In dsh's JavaScript it replaces one check, so that the settings features work when the page is
    opened from a LAN address and not only from `localhost`.
-6. In the page it adds a `crypto.randomUUID` fallback that dsh releases before 0.2 needed when
+7. In the page it adds a `crypto.randomUUID` fallback that dsh releases before 0.2 needed when
    loaded over plain HTTP.
 
-`GET /__health` answers `200` with a JSON status once the proxy is up, and Docker's health check
-uses it.
+`GET /__health` answers `200` with a JSON status once the server is up, whatever state dsh is in,
+and Docker's health check uses it. Until dsh is ready, a visit to the page is redirected to the
+console.
 
 dsh only accepts a request when its `Host` is a loopback address and its `Origin` names the same
 authority, so the proxy rewrites both to dsh's own address. Its session cookie is bound to that
@@ -216,51 +277,81 @@ address as well.
   network you trust, or put an HTTPS proxy in front of it.
 - The container log contains dsh's launch line, token included, because dsh prints it.
 - The proxy's password and token are not passed to dsh, so the agent's shell cannot read them.
-- The admin console installs software into the container. Do not expose it without Basic Auth.
-- The container runs as root, as upstream's does, because the agent and the tooled variants
-  install packages.
+- The console installs software into the container. Do not expose it without Basic Auth.
+- The container runs as root, as upstream's does, because the agent installs packages.
 
 ## Building and testing
 
 ```bash
 cd app && npm test                 # Nothing to install first.
-scripts/smoke-test.sh dshxd:slim   # starts a container and checks dsh works behind the proxy
+scripts/smoke-test.sh dshxd        # starts a container and checks dsh works behind the proxy
 ```
 
 The tests run without dsh: they drive the proxy against a stand-in that answers the way dsh
-0.2.2 does, and the admin console against stand-ins for `npm` and `dsh`. The smoke test needs the
+0.2.2 does, and the console against stand-ins for `npm` and `dsh`. The smoke test needs the
 real thing. It takes an image, starts it with Basic Auth on, and checks what is listed above:
-first visit, page, scripts, WebSocket, refusals, the health status the container engine reports,
-and a clean stop. It accepts an optional variant and, in `EXPECT_DSH_VERSION`, a version the image
-has to contain.
+first visit, page, scripts, WebSocket, refusals, what the console reports, the health status the
+container engine reports, and a clean stop. It also checks what the image did to dsh: no telemetry
+package is left, the overlay switches the four rows off, the profile holds the ten plugins, the
+running dsh carries the overlay, and the page and its scripts carry the brand. In
+`EXPECT_DSH_VERSION` it takes a version the image has to contain.
 
 With podman, build with `podman build --format docker`. In the OCI image format buildah leaves out
-`HEALTHCHECK`, and the image gets no health status. The compose files set the same check on the
+`HEALTHCHECK`, and the image gets no health status. The compose file sets the same check on the
 service, so `docker compose` has it either way.
 
-GitHub Actions runs both on every push and pull request, for all four variants. It publishes to
-`ghcr.io/eru123/dshxd` only when asked:
+GitHub Actions runs the tests, the build and the smoke test on every push and pull request. It
+publishes nothing. Releasing is a separate run, started by hand.
 
-| Trigger                                   | dsh version                 | Tags pushed                                       |
-|-------------------------------------------|-----------------------------|---------------------------------------------------|
-| Tag `v0.2.2-rc.5`                         | `0.2.2-rc.5`                | `0.2.2-rc.5`, `devtools-0.2.2-rc.5`, and so on    |
-| Tag `vlatest`                             | whatever `latest` is        | the version tags and `latest`, `devtools-latest`, ... |
-| Dispatch with `publish` ticked            | the `dsh_version` input     | version tags, plus the `latest` tags when asked for `latest` |
+## Releasing
 
-Each published variant is built for `linux/amd64` and `linux/arm64`. The smoke test runs on
-`linux/amd64` only.
+A release is one workflow run, started by hand. It resolves the dsh version asked for, refuses a
+version that was released before, builds the image for `linux/amd64` and `linux/arm64`, runs the
+smoke test on the amd64 build, pushes the image to `ghcr.io/eru123/dshxd`, and creates the GitHub
+release with its tag:
+
+```bash
+gh workflow run release.yml -f dsh_version=latest   # or: alpha, next, 0.2.2-rc.5
+gh run list --workflow release.yml                  # then: gh run watch <id>
+```
+
+| `dsh_version` | Image tags pushed        | Release          |
+|---------------|--------------------------|------------------|
+| `latest`      | `0.2.2-rc.5`, `latest`   | `v0.2.2-rc.5`    |
+| `alpha`       | `0.2.3-alpha.4`, `alpha` | `v0.2.3-alpha.4` |
+| `0.2.2-rc.4`  | `0.2.2-rc.4`             | `v0.2.2-rc.4`    |
+
+The table shows what a run would do today. A dist-tag turns into the one version it points at
+when the run starts, and the image is built from that version rather than from the dist-tag, so
+the release and the image always agree on which dsh they hold. An exact version publishes no
+second tag: `latest` moves only when it is asked for by name.
+
+The arm64 half is built under emulation, so a run takes a while. Tick `dry_run` on the form, or
+pass `-f dry_run=true`, to build both halves and run the smoke test without pushing anything or
+creating the release.
+
+A run stops at the build when the plugins' patches do not apply to the dsh version being released,
+or when that version has another user of the telemetry packages. Nothing is pushed then: update
+the plugins first, or build that version with another `PLUGINS_REF`.
+
+The package is private. Pulling it needs a token that can read packages:
+
+```bash
+echo "$TOKEN" | docker login ghcr.io -u YOURNAME --password-stdin
+docker pull ghcr.io/eru123/dshxd:latest
+```
 
 ## Repository layout
 
 ```
-Dockerfile                 both build stages, every variant
+Dockerfile                 both build stages
 scripts/install-dsh.sh     resolves the version, installs exactly that one into /opt/dsh
 scripts/smoke-test.sh      end-to-end check against a built image
-app/entrypoint.sh          runs the mode matching the variant, or the arguments it was given
-app/healthcheck.js         the container's health check: exit 0 once the proxy answers on /__health
-app/standalone.js          standalone mode: one process that runs dsh and the proxy
-app/admin/                 admin mode: the console (console.js), its entry point, and the page
-app/lib/                   the proxy and what it shares with the console
+app/entrypoint.sh          starts the console, or runs the arguments it was given
+app/healthcheck.js         the container's health check: exit 0 once the server answers on /__health
+app/bake.js                what the image does to dsh and to a fresh Harness home, run by the build
+app/admin/                 the console (console.js), the server entry point (server.js), and the page
+app/lib/                   the proxy and what it and the console share
 app/test/                  the tests and the stand-ins they use
 ```
 
@@ -271,12 +362,15 @@ app/test/                  the tests and the stand-ins they use
 | Base image | `node:24-slim`, which is Debian 12 | `node:24-trixie-slim`, which is Debian 13 |
 | dsh version | `@next`, written into the Dockerfile | `DSH_VERSION`: a dist-tag or an exact version, resolved and recorded at build time |
 | Install scripts | left to npm, which now skips them | an explicit allowlist, and a build error when a version needs another package |
-| Install path | `/usr/local`, or `/opt/dsh` in the admin variant | `/opt/dsh` in every variant |
+| Install path | `/usr/local`, or `/opt/dsh` in its admin variant | `/opt/dsh` |
 | Proxy | the `http-proxy` package, with its logic repeated in the admin service | Node's standard library only, written once and shared |
 | Supervisor | a shell script that `exec`s the proxy and loses its own exit trap | a Node process that stops dsh and exits when asked to |
-| dsh exits | the proxy keeps running and answers `502` | the container exits, so its restart policy brings it back |
-| Variants | `DEV_TOOLS`, with `admin` as one of its values and tools listed in `.build-variants` | `VARIANT`: `slim`, `devtools-min`, `devtools`, `admin` |
+| dsh exits | the proxy keeps running and answers `502` | the console stays up and shows it, and starts dsh again from the page |
+| Variants | `DEV_TOOLS`, with `admin` as one of its values and tools listed in `.build-variants` | none: one image with the tools and the console |
 | `test` variant | adds one of the author's own plugins | not carried over |
+| Plugins | none | the ten plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
+| Telemetry | on, as dsh ships it | switched off, and the packages removed from the image |
+| Python | `python3`, for compiling native modules | also pip, `venv` and the headers, plus ripgrep and sqlite3 |
 | Workspace | the image's `/app`, where the proxy's own code is | `/workspace` |
 | Health, tests, CI | none | `/__health`, a test suite, a smoke test, and a workflow |
 
@@ -289,5 +383,6 @@ admin variant creates that directory only after installing into it.
 
 ## License
 
-DeepSeek Harness is MIT-licensed by DeepSeek. This repository is a private project and grants no
-license for its own contents.
+The sources in this repository are under the MIT license, in [LICENSE](LICENSE). DeepSeek Harness
+is MIT-licensed by DeepSeek, and so are the plugins from
+[eru123/dsh-plugins](https://github.com/eru123/dsh-plugins).

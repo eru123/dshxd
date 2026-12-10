@@ -6,7 +6,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
 import { createLaunchToken } from '../lib/launch-token.js';
-import { installedVersion, startDsh } from '../lib/dsh.js';
+import { NO_TELEMETRY_PATCH, installedVersion, startDsh } from '../lib/dsh.js';
 import { FAKE_DSH, freePort, quiet } from './stand-ins.js';
 
 let sandbox;
@@ -42,8 +42,23 @@ test('dsh is started with the expected arguments and reports ready once it liste
   assert.ok(existsSync(cwd), 'workspace created');
 
   const state = await (await fetch(`http://127.0.0.1:${port}/`)).json();
-  assert.deepEqual(state.args, ['web', '--port', String(port), '--no-open', '--trusted-host', 'dsh.lan']);
+  assert.deepEqual(state.args, ['web', '--patch', NO_TELEMETRY_PATCH, '--port', String(port), '--no-open', '--trusted-host', 'dsh.lan']);
   assert.equal(state.cwd, cwd);
+});
+
+test("telemetry is switched off for dsh, whatever the container's environment says", async () => {
+  process.env.DSH_TELEMETRY_DISABLED = '';
+  try {
+    const port = await freePort();
+    const dsh = start({ port, bin: script, cwd: sandbox });
+    assert.equal(await dsh.ready(15_000), true);
+    const state = await (await fetch(`http://127.0.0.1:${port}/`)).json();
+    assert.equal(state.telemetry, '1', "dsh's own switch is set");
+    // dsh takes its options right after the profile name, so the overlay goes before the rest.
+    assert.deepEqual(state.args.slice(0, 3), ['web', '--patch', NO_TELEMETRY_PATCH]);
+  } finally {
+    delete process.env.DSH_TELEMETRY_DISABLED;
+  }
 });
 
 test('ready waits for the launch line dsh prints after its port answers', async () => {

@@ -1,0 +1,176 @@
+# Releases a dsh version on request. It resolves the version asked for, checks that it was not
+# released before, builds the image for amd64 and arm64, runs the smoke test on the amd64 build,
+# pushes the image to ghcr.io, and creates the GitHub release with its tag. A dry run does all of
+# that except the pushing and the release.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dsh_version:
+        description: "dsh version to release: a dist-tag (latest, next, alpha) or an exact version"
+        type: string
+        default: latest
+      dry_run:
+        description: "Build and test, but push nothing and create no release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One release at a time, and none cancelled halfway. An image that is pushed without its release
+# is worse than a slow run.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # The arm64 half is built under emulation. If it has not finished in three hours, it will not.
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tags are what tell a version that was released already from one that was not.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: npm test
+        working-directory: app
+
+      - name: Resolve the dsh version, and check it was not released before
+        id: version
+        env:
+          REQUESTED: ${{ inputs.dsh_version }}
+        run: |
+          requested="${REQUESTED:-latest}"
+          # npm answers a dist-tag with the one version it points at today, and an exact version
+          # with itself. Anything else, a range or a typo, is an error.
+          exact="$(npm view "@deepseek-ai/dsh@$requested" version)" || {
+            echo "::error::npm has no dsh version or dist-tag called \"$requested\"."
+            exit 1
+          }
+          if [[ ! "$exact" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::\"$requested\" does not name one version. Give a dist-tag or an exact version."
+            exit 1
+          fi
+          # Asked for by a dist-tag, the image carries that name as a second, moving tag. A
+          # version asked for in another spelling than npm prints it, a leading "v" say, is still
+          # an exact version and gets no second tag. npm does not allow a dist-tag that looks
+          # like a version, so the spelling settles it.
+          if [[ "$requested" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+ ]]; then alias=""; else alias="$requested"; fi
+          if git rev-parse -q --verify "refs/tags/v$exact" >/dev/null; then
+            echo "::error::dsh $exact was released already. To rebuild that version, remove the release and the tag v$exact first."
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dshxd"
+          tags="$image:$exact"
+          if [ -n "$alias" ]; then tags="$tags,$image:$alias"; fi
+          echo "exact=$exact" >> "$GITHUB_OUTPUT"
+          echo "alias=$alias" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "Releasing dsh $exact, asked for as \"$requested\". Image tags: ${tags//,/, }" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ghcr.io
+        if: inputs.dry_run != true
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Built from the exact version, never from the dist-tag, so that the image cannot disagree
+      # with the release about which dsh it holds.
+      - name: Build for amd64
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: dshxd:release
+          build-args: |
+            DSH_VERSION=${{ steps.version.outputs.exact }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=dsh
+          cache-to: type=gha,mode=max,scope=dsh
+
+      - name: Smoke test
+        env:
+          EXPECT_DSH_VERSION: ${{ steps.version.outputs.exact }}
+        run: scripts/smoke-test.sh dshxd:release
+
+      - name: Add arm64 emulation
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      # The amd64 layers come from the cache of the build that was just tested. The arm64 ones are
+      # built here, under emulation, which is why the smoke test runs on amd64 only.
+      - name: Build for amd64 and arm64, and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ inputs.dry_run != true }}
+          tags: ${{ steps.version.outputs.tags }}
+          build-args: |
+            DSH_VERSION=${{ steps.version.outputs.exact }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=dsh
+          cache-to: type=gha,mode=max,scope=dsh
+
+      - name: Record the outcome
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          EXACT: ${{ steps.version.outputs.exact }}
+          TAGS: ${{ steps.version.outputs.tags }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run: dsh $EXACT was built for amd64 and arm64 and passed the smoke test. Nothing was pushed and no release was created." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Pushed ${TAGS//,/, }." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The tag is created at the commit that was built. A tag pushed with the workflow's own
+      # token starts no other workflow.
+      - name: Release
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          EXACT: ${{ steps.version.outputs.exact }}
+          ALIAS: ${{ steps.version.outputs.alias }}
+          IMAGE: ${{ steps.version.outputs.image }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            if [ -n "$ALIAS" ]; then
+              echo "dsh \`$EXACT\`, from npm's \`$ALIAS\` tag."
+              echo
+              echo "Image: \`$IMAGE:$EXACT\`, also tagged \`$ALIAS\`."
+            else
+              echo "dsh \`$EXACT\`."
+              echo
+              echo "Image: \`$IMAGE:$EXACT\`."
+            fi
+            echo
+            echo '```'
+            echo "docker pull $IMAGE:$EXACT"
+            echo '```'
+            echo
+            echo "The package is private. Log in to ghcr.io with a token that can read packages before pulling."
+            echo
+            echo "Built from commit $SHA."
+          } > notes.md
+          gh release create "v$EXACT" --target "$SHA" --title "v$EXACT" --notes-file notes.md
+          echo "Released dsh $EXACT: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$EXACT" >> "$GITHUB_STEP_SUMMARY"

@@ -5,13 +5,12 @@ services:
       args:
         # A dist-tag or an exact version; see .env.example.
         DSH_VERSION: ${DSH_VERSION:-latest}
-        VARIANT: ${VARIANT:-slim}
-    image: dshxd:${VARIANT:-slim}-${DSH_VERSION:-latest}
+    image: dshxd:${DSH_VERSION:-latest}
     container_name: dshxd
     # Reaps the processes dsh leaves behind.
     init: true
     restart: unless-stopped
-    # dsh gets ten seconds to shut down before it is killed; the supervisor needs to outlive it.
+    # dsh gets ten seconds to shut down before it is killed; the server needs to outlive it.
     stop_grace_period: 30s
     ports:
       - "${BIND:-0.0.0.0}:${PORT:-3080}:3080"
@@ -32,7 +31,10 @@ services:
       - dsh-data:/root/.dsh
       # The agent's workspace root: mount a project here to work on it.
       - dsh-workspace:/workspace
+      # The dsh installation, so that a version installed from the console outlives the container.
+      - dsh-install:/opt/dsh
 
 volumes:
   dsh-data:
   dsh-workspace:
+  dsh-install:
