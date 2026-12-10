@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "Reverse proxy and admin console for the dshxd image",
   "engines": {
     "node": ">=24"
