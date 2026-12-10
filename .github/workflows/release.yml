@@ -168,7 +168,7 @@ jobs:
             echo "docker pull $IMAGE:$EXACT"
             echo '```'
             echo
-            echo "The package is private. Log in to ghcr.io with a token that can read packages before pulling."
+            echo "The package is public, so pulling needs no login."
             echo
             echo "Built from commit $SHA."
           } > notes.md

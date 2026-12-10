@@ -32,7 +32,7 @@ Then open `http://<host>:3080/`, or `http://<host>:3080/__admin/` for the consol
 downloads about 1.3 GB of packages and takes a few minutes. Later builds reuse those layers as
 long as their inputs are the same. Watch it come up with `docker compose logs -f`.
 
-To run a published image instead of building (the package is private, so [log in to ghcr.io](#releasing) first):
+To run a published image instead of building:
 
 ```bash
 docker run -d --name dshxd --init --restart unless-stopped \
@@ -334,10 +334,10 @@ A run stops at the build when the plugins' patches do not apply to the dsh versi
 or when that version has another user of the telemetry packages. Nothing is pushed then: update
 the plugins first, or build that version with another `PLUGINS_REF`.
 
-The package is private. Pulling it needs a token that can read packages:
+The package is public, so pulling needs no login. That is a setting of the package on GitHub, apart
+from the repository's visibility:
 
 ```bash
-echo "$TOKEN" | docker login ghcr.io -u YOURNAME --password-stdin
 docker pull ghcr.io/eru123/dshxd:latest
 ```
 
