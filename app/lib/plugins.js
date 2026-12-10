@@ -2,6 +2,7 @@
 // time. This links them into a profile with dsh's own plugin command, so the profile ends up the
 // way the Plugins page leaves it, and runs the scripts that edit dsh's client bundles for the
 // plugins that need those edits.
+import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { runCommand } from './npm.js';
@@ -154,8 +155,24 @@ export function restoreOriginals(installDir) {
   return restored;
 }
 
-const git = (pluginsDir, args, { env, onLine, timeoutMs = 0 }) =>
-  runCommand('git', ['-C', pluginsDir, ...args], { env: { ...env, GIT_TERMINAL_PROMPT: '0' }, onLine, timeoutMs });
+/**
+ * Runs git in the checkout and resolves to its output once git has exited and its output has
+ * been read to the end. (runCommand resolves on exit, which suits npm, whose helpers can hold its
+ * pipes open; output read after that would race with the caller.) Rejects with git's own error
+ * output. Each output line also goes to `onLine`.
+ */
+function git(pluginsDir, args, { env, onLine = () => {}, timeoutMs = 0 }) {
+  return new Promise((resolve, reject) => {
+    execFile('git', ['-C', pluginsDir, ...args], { env: { ...env, GIT_TERMINAL_PROMPT: '0' }, timeout: timeoutMs, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
+      for (const line of `${stdout}\n${stderr}`.split('\n')) if (line.trim() !== '') onLine(line);
+      if (error) {
+        const how = error.killed ? 'was stopped after taking too long' : `exited with status ${error.code}`;
+        return reject(new Error([`git ${args[0]} ${how}`, ...stderr.trim().split('\n').slice(-8)].join('\n')));
+      }
+      resolve(stdout);
+    });
+  });
+}
 
 /**
  * Moves the plugins checkout to the newest commit of `ref` (a branch, tag or commit) on its
@@ -172,8 +189,7 @@ export async function updatePlugins({ pluginsDir, ref, force = false, env = proc
   };
   const from = checkoutCommit(pluginsDir);
   if (!force) {
-    const changes = [];
-    await git(pluginsDir, ['status', '--porcelain', '--untracked-files=no'], { env, onLine: (line) => changes.push(line) });
+    const changes = (await git(pluginsDir, ['status', '--porcelain', '--untracked-files=no'], { env })).split('\n').filter((line) => line.trim() !== '');
     if (changes.length > 0) {
       throw new Error(`the plugins checkout has ${changes.length} changed file(s), so it was not updated. Commit or drop them, or update with force to throw them away`);
     }
@@ -327,9 +343,9 @@ export function describePlugins({ pluginsDir, home, profile = 'web' }) {
 export async function remoteCommit({ pluginsDir, ref, env = process.env, timeoutMs = 15_000 }) {
   if (!isCheckout(pluginsDir) || typeof ref !== 'string' || !/^[\w./-]+$/.test(ref) || ref.startsWith('-')) return null;
   if (SHA.test(ref)) return ref;
-  const lines = [];
+  let lines;
   try {
-    await git(pluginsDir, ['ls-remote', 'origin', `refs/heads/${ref}`, `refs/tags/${ref}`, `refs/tags/${ref}^{}`], { env, timeoutMs, onLine: (line) => lines.push(line) });
+    lines = (await git(pluginsDir, ['ls-remote', 'origin', `refs/heads/${ref}`, `refs/tags/${ref}`, `refs/tags/${ref}^{}`], { env, timeoutMs })).split('\n');
   } catch {
     return null;
   }

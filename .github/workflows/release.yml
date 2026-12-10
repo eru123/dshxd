@@ -1,5 +1,6 @@
-# Releases a dsh version on request. It resolves the version asked for, checks that it was not
-# released before, builds the image for amd64 and arm64, runs the smoke test on the amd64 build,
+# Releases a dsh version on request. It resolves the version asked for, numbers a rebuild of a
+# version released before (v0.2.2-rc.5-r2), builds the image for amd64 and arm64, runs the
+# smoke test on the amd64 build,,
 # pushes the image to ghcr.io, and creates the GitHub release with its tag. A dry run does all of
 # that except the pushing and the release.
 name: release
@@ -67,18 +68,38 @@ jobs:
           # an exact version and gets no second tag. npm does not allow a dist-tag that looks
           # like a version, so the spelling settles it.
           if [[ "$requested" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+ ]]; then alias=""; else alias="$requested"; fi
+          # A version released before gets a numbered rebuild: v0.2.2-rc.5, then v0.2.2-rc.5-r2,
+          # -r3, and so on. Each carries the dshxd and plugin changes made since. A rebuild of a
+          # commit that was already released for this version changes nothing, so it is refused.
+          release="v$exact"
+          revision=""
           if git rev-parse -q --verify "refs/tags/v$exact" >/dev/null; then
-            echo "::error::dsh $exact was released already. To rebuild that version, remove the release and the tag v$exact first."
-            exit 1
+            last="v$exact"
+            highest=1
+            while IFS= read -r tag; do
+              number="${tag##*-r}"
+              if [[ "$number" =~ ^[0-9]+$ ]] && [ "$number" -gt "$highest" ]; then highest="$number"; last="$tag"; fi
+            done < <(git tag --list "v$exact-r*")
+            if [ "$(git rev-list -n 1 "$last")" = "$GITHUB_SHA" ]; then
+              echo "::error::$last was built from this same commit. Push a change first, or release another version."
+              exit 1
+            fi
+            revision="r$((highest + 1))"
+            release="v$exact-$revision"
           fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dshxd"
+          # The plain version tag always points at the newest build of that version. A rebuild
+          # also gets a tag of its own that never moves.
           tags="$image:$exact"
+          if [ -n "$revision" ]; then tags="$tags,$image:$exact-$revision"; fi
           if [ -n "$alias" ]; then tags="$tags,$image:$alias"; fi
           echo "exact=$exact" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "alias=$alias" >> "$GITHUB_OUTPUT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
-          echo "Releasing dsh $exact, asked for as \"$requested\". Image tags: ${tags//,/, }" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing $release (dsh $exact, asked for as \"$requested\"). Image tags: ${tags//,/, }" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -150,11 +171,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           EXACT: ${{ steps.version.outputs.exact }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          REVISION: ${{ steps.version.outputs.revision }}
           ALIAS: ${{ steps.version.outputs.alias }}
           IMAGE: ${{ steps.version.outputs.image }}
           SHA: ${{ github.sha }}
         run: |
           {
+            if [ -n "$REVISION" ]; then
+              echo "A rebuild of dsh \`$EXACT\` with the dshxd and plugin changes since its last release. Its own image tag is \`$IMAGE:$EXACT-$REVISION\`, and \`$IMAGE:$EXACT\` now points here too."
+              echo
+            fi
             if [ -n "$ALIAS" ]; then
               echo "dsh \`$EXACT\`, from npm's \`$ALIAS\` tag."
               echo
@@ -175,5 +202,5 @@ jobs:
           } > notes.md
           # In a version number, a pre-release suffix is the hyphen that follows the patch number.
           if [[ "$EXACT" == *-* ]]; then prerelease=(--prerelease); else prerelease=(); fi
-          gh release create "v$EXACT" --target "$SHA" --title "v$EXACT" --notes-file notes.md "${prerelease[@]}"
-          echo "Released dsh $EXACT: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$EXACT" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$RELEASE" --target "$SHA" --title "$RELEASE" --notes-file notes.md "${prerelease[@]}"
+          echo "Released $RELEASE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$RELEASE" >> "$GITHUB_STEP_SUMMARY"

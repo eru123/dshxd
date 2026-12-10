@@ -289,7 +289,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `c84fe02` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `67478e8` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
@@ -372,8 +372,8 @@ publishes nothing. Releasing is a separate run, started by hand.
 
 ## Releasing
 
-A release is one workflow run, started by hand. It resolves the dsh version asked for, refuses a
-version that was released before, builds the image for `linux/amd64` and `linux/arm64`, runs the
+A release is one workflow run, started by hand. It resolves the dsh version asked for, numbers a
+rebuild of a version released before, builds the image for `linux/amd64` and `linux/arm64`, runs the
 smoke test on the amd64 build, pushes the image to `ghcr.io/eru123/dshxd`, and creates the GitHub
 release with its tag:
 
@@ -387,6 +387,11 @@ gh run list --workflow release.yml                  # then: gh run watch <id>
 | `latest`      | `0.2.2-rc.5`, `latest`   | `v0.2.2-rc.5`    |
 | `alpha`       | `0.2.3-alpha.4`, `alpha` | `v0.2.3-alpha.4` |
 | `0.2.2-rc.4`  | `0.2.2-rc.4`             | `v0.2.2-rc.4`    |
+
+A version released before is built again as a numbered rebuild, carrying the dshxd and plugin
+changes made since: `v0.2.2-rc.5`, then `v0.2.2-rc.5-r2`, `-r3` and so on. The rebuild's image
+gets a tag of its own (`0.2.2-rc.5-r2`), and `0.2.2-rc.5` moves to it. A run for a commit that
+was already released for that version stops, since it would publish the same image again.
 
 The table shows what a run would do today. A dist-tag turns into the one version it points at
 when the run starts, and the image is built from that version rather than from the dist-tag, so
