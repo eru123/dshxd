@@ -181,9 +181,19 @@ built with is installed from the start. Later, a newer image does not replace wh
 holds. The console shows both versions and offers to install the bundled one.
 
 The image also carries tools for the agent's shell: git, curl, wget, nano, jq, procps, unzip, vim,
-openssh-client, zip, htop, tmux, tree, openssl, python3, build-essential and bash-completion.
-pnpm is what `dsh` manages plugins with, and uv runs the `uvx`-launched MCP servers that many
-plugins use.
+openssh-client, zip, htop, tmux, tree, openssl, build-essential, bash-completion, ripgrep and
+sqlite3. pnpm is what `dsh` manages plugins with, and uv runs the `uvx`-launched MCP servers that
+many plugins use.
+
+Python 3 comes with pip, with `python3 -m venv`, and with the headers for compiling an extension.
+The system Python is closed to pip, as Debian ships it (PEP 668): install into a virtual
+environment, or let uv make one (`uv venv`, `uv pip install`, `uvx`). `UV_LINK_MODE=copy` is set,
+because the workspace is usually a volume and uv cannot hardlink from its cache into one.
+
+Not in the image: the GitHub CLI, cloud CLIs, the Docker CLI, Go, Rust, Java, ffmpeg, ImageMagick
+and Chromium. dsh needs none of them: it ships its own ripgrep, and a LibreOffice engine on
+WebAssembly for Office files. Its sandbox would prefer bubblewrap, which cannot create its
+namespaces inside a container like this one, and falls back to Landlock, which works there.
 
 ## Configuration
 
@@ -360,6 +370,7 @@ app/test/                  the tests and the stand-ins they use
 | `test` variant | adds one of the author's own plugins | not carried over |
 | Plugins | none | the ten plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
 | Telemetry | on, as dsh ships it | switched off, and the packages removed from the image |
+| Python | `python3`, for compiling native modules | also pip, `venv` and the headers, plus ripgrep and sqlite3 |
 | Workspace | the image's `/app`, where the proxy's own code is | `/workspace` |
 | Health, tests, CI | none | `/__health`, a test suite, a smoke test, and a workflow |
 

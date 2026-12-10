@@ -88,12 +88,28 @@ if [ -n "${EXPECT_DSH_VERSION:-}" ] && [ "$EXPECT_DSH_VERSION" != "$REPORTED" ];
 fi
 pass "dsh $REPORTED, matching the image stamp${EXPECT_DSH_VERSION:+ and the expected version}"
 
-TOOLS="git tmux python3 pnpm uv"
+TOOLS="git tmux python3 pip3 rg sqlite3 pnpm uv"
 for tool in $TOOLS; do
   "$ENGINE" run --rm --entrypoint sh "$IMAGE" -c "command -v $tool" >/dev/null 2>&1 || fail "$TOOLS: $tool is missing"
 done
 pass "tools present: $TOOLS"
 
+# Python as work needs it: a virtual environment with pip in it, and the headers for compiling
+# an extension.
+cat > "$WORK/python.sh" <<'EOF'
+set -e
+python3 -m venv /tmp/probe
+/tmp/probe/bin/pip --version
+python3 - <<'PY'
+import os
+import sysconfig
+
+path = os.path.join(sysconfig.get_paths()["include"], "Python.h")
+raise SystemExit(0 if os.path.exists(path) else "missing " + path)
+PY
+EOF
+"$ENGINE" run --rm -i --entrypoint sh "$IMAGE" < "$WORK/python.sh" >/dev/null 2>&1 || fail "Python lacks a working venv, pip or its headers"
+pass "python3 can make a venv with pip, and has its headers"
 
 # What the image did to dsh
 PLUGINS_COMMIT="$("$ENGINE" run --rm --entrypoint cat "$IMAGE" /app/plugins-commit)"

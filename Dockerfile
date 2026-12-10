@@ -62,16 +62,22 @@ COPY --from=dsh /opt/dsh /opt/dsh
 ENV PATH=/opt/dsh/bin:${PATH}
 
 # Tools for the agent's shell. pnpm is what dsh manages plugins with, and uv runs the uvx-launched
-# MCP servers many plugins use. pnpm's install scripts are left out: they only swap its JavaScript
-# entry point for a native binary, and going through Node is all dsh's plugin management needs.
-# The uv installer is saved before it runs, so that a failed download fails the build instead of
-# handing the shell an empty script.
+# MCP servers many plugins use. Python comes with pip, virtual environments and the headers for
+# compiling an extension. The system Python stays closed to pip (PEP 668): packages belong in a
+# virtual environment, or in one uv makes. pnpm's install scripts are left out: they only swap its
+# JavaScript entry point for a native binary, and going through Node is all dsh's plugin
+# management needs. The uv installer is saved before it runs, so that a failed download fails the
+# build instead of handing the shell an empty script. npm downloads into a cache that is of no
+# use in an image, so it keeps one under /tmp that goes with the step.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       git curl wget nano jq procps ca-certificates unzip \
-      vim openssh-client zip htop tmux tree openssl python3 build-essential bash-completion \
+      vim openssh-client zip htop tmux tree openssl \
+      python3 python3-dev python3-venv python3-pip \
+      build-essential bash-completion ripgrep sqlite3 \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g --no-audit --no-fund --ignore-scripts "pnpm@${PNPM_VERSION}" \
+    && npm --cache /tmp/npm-cache install -g --no-audit --no-fund --ignore-scripts "pnpm@${PNPM_VERSION}" \
+    && rm -rf /tmp/npm-cache \
     && curl -LsSf -o /tmp/uv-install.sh "https://astral.sh/uv/${UV_VERSION}/install.sh" \
     && env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh /tmp/uv-install.sh \
     && rm -f /tmp/uv-install.sh
@@ -93,7 +99,8 @@ RUN mkdir -p /usr/local/lib/node_modules/@deepseek-ai \
     && ln -sfn /opt/dsh/lib/node_modules/@deepseek-ai/dsh /usr/local/lib/node_modules/@deepseek-ai/dsh
 
 ARG MCP_SEARXNG_VERSION=2.13.0
-RUN npm install -g --prefix /usr/local/node-26 --no-audit --no-fund --ignore-scripts "mcp-searxng@${MCP_SEARXNG_VERSION}"
+RUN npm --cache /tmp/npm-cache install -g --prefix /usr/local/node-26 --no-audit --no-fund --ignore-scripts "mcp-searxng@${MCP_SEARXNG_VERSION}" \
+    && rm -rf /tmp/npm-cache
 
 # The proxy's own code comes last among the inputs, so that a change to it rebuilds none of the
 # steps above.
@@ -109,9 +116,11 @@ RUN node /app/bake.js \
     && rm -rf /root/.dsh/profiles/web/.plugin-manager /tmp/node-compile-cache /tmp/pnpm-store-operation-locks-*
 
 # DSH_TELEMETRY_DISABLED is dsh's own switch for its session telemetry; the console also passes
-# it the overlay that switches every telemetry row off.
+# it the overlay that switches every telemetry row off. UV_LINK_MODE: the workspace is usually a
+# volume, so uv cannot hardlink from its cache and would warn at every install.
 ENV DSH_WORKDIR=/workspace \
-    DSH_TELEMETRY_DISABLED=1
+    DSH_TELEMETRY_DISABLED=1 \
+    UV_LINK_MODE=copy
 
 EXPOSE 3080
 
