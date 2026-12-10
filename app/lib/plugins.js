@@ -20,6 +20,7 @@ export const BUILTIN_PLUGINS = [
   'dsh-mcp-searxng',
   'dsh-session-archive',
   'dsh-paths',
+  'dsh-github-connector',
 ];
 
 // Edits to dsh's own client bundles, in the order the plugins README gives. Each keeps a copy of

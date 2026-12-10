@@ -62,9 +62,9 @@ beforeEach(() => {
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
 test('the built-in plugins are the ones the image ships, in bundle order', () => {
-  assert.equal(new Set(BUILTIN_PLUGINS).size, 11);
+  assert.equal(new Set(BUILTIN_PLUGINS).size, 12);
   assert.equal(BUILTIN_PLUGINS[0], 'dsh-no-official');
-  assert.equal(BUILTIN_PLUGINS.at(-1), 'dsh-paths');
+  assert.equal(BUILTIN_PLUGINS.at(-1), 'dsh-github-connector');
   assert.equal(new Set(CORE_PATCHES).size, 6);
 });
 

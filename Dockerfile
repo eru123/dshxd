@@ -61,9 +61,10 @@ COPY --from=dsh /dsh-version /app/dsh-version
 COPY --from=dsh /opt/dsh /opt/dsh
 ENV PATH=/opt/dsh/bin:${PATH}
 
-# Tools for the agent's shell. pnpm is what dsh manages plugins with, and uv runs the uvx-launched
-# MCP servers many plugins use. Python comes with pip, virtual environments and the headers for
-# compiling an extension. The system Python stays closed to pip (PEP 668): packages belong in a
+# Tools for the agent's shell. gh is the GitHub CLI, which the GitHub profiles plugin's runner
+# calls. pnpm is what dsh manages plugins with, and uv runs the uvx-launched MCP servers many
+# plugins use. Python comes with pip, virtual environments and the headers for compiling an
+# extension. The system Python stays closed to pip (PEP 668): packages belong in a virtual
 # virtual environment, or in one uv makes. pnpm's install scripts are left out: they only swap its
 # JavaScript entry point for a native binary, and going through Node is all dsh's plugin
 # management needs. The uv installer is saved before it runs, so that a failed download fails the
@@ -71,7 +72,7 @@ ENV PATH=/opt/dsh/bin:${PATH}
 # use in an image, so it keeps one under /tmp that goes with the step.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-      git curl wget nano jq procps ca-certificates unzip \
+      git gh curl wget nano jq procps ca-certificates unzip \
       vim openssh-client zip htop tmux tree openssl \
       python3 python3-dev python3-venv python3-pip \
       build-essential bash-completion ripgrep sqlite3 \
@@ -84,7 +85,7 @@ RUN apt-get update \
 
 # The plugins the image ships with, at one commit. Each plugin imports dsh's packages the way the
 # Host does, through a node_modules link of its own (plugins.js adds the link where it is missing).
-ARG PLUGINS_REF=3b278dbbb6adeed57b8faa78477a33f7f94c86bb
+ARG PLUGINS_REF=b884bbdbae9d2e480a5eb3e5075bff775274f640
 RUN git init -q /opt/dsh-plugins \
     && git -C /opt/dsh-plugins remote add origin https://github.com/eru123/dsh-plugins \
     && git -C /opt/dsh-plugins fetch -q --depth 1 origin "${PLUGINS_REF}" \

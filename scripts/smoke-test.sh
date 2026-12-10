@@ -88,11 +88,15 @@ if [ -n "${EXPECT_DSH_VERSION:-}" ] && [ "$EXPECT_DSH_VERSION" != "$REPORTED" ];
 fi
 pass "dsh $REPORTED, matching the image stamp${EXPECT_DSH_VERSION:+ and the expected version}"
 
-TOOLS="git tmux python3 pip3 rg sqlite3 pnpm uv"
+TOOLS="git gh ssh ssh-keygen tmux python3 pip3 rg sqlite3 pnpm uv"
 for tool in $TOOLS; do
   "$ENGINE" run --rm --entrypoint sh "$IMAGE" -c "command -v $tool" >/dev/null 2>&1 || fail "$TOOLS: $tool is missing"
 done
 pass "tools present: $TOOLS"
+
+# The GitHub profiles plugin runs ssh by this exact path.
+"$ENGINE" run --rm --entrypoint sh "$IMAGE" -c "test -x /usr/bin/ssh" || fail "/usr/bin/ssh is missing, which the GitHub profiles plugin names"
+pass "ssh is where the GitHub profiles plugin expects it"
 
 # Python as work needs it: a virtual environment with pip in it, and the headers for compiling
 # an extension.
@@ -187,7 +191,7 @@ const dshModules = '/opt/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules';
 const manifest = JSON.parse(readFileSync(`${profile}/package.json`, 'utf8'));
 const plugins = manifest.dsh.profile.bundles.filter((name) => name.startsWith('@local/'));
 const problems = [];
-if (plugins.length !== 11) problems.push(`${plugins.length} plugins in the profile, expected 11`);
+if (plugins.length !== 12) problems.push(`${plugins.length} plugins in the profile, expected 12`);
 for (const name of plugins) {
   try {
     const directory = realpathSync(`${profile}/node_modules/${name}`);
@@ -205,7 +209,7 @@ if (problems.length > 0) console.log(problems.join('\n'));
 process.exit(problems.length === 0 ? 0 : 1);
 EOF
 profile="$("$ENGINE" exec -i "$NAME" node --input-type=module - < "$WORK/profile.mjs" 2>&1)" || fail "the profile: $(printf '%s' "$profile" | tr '\n' ';')"
-pass "the profile holds the 11 built-in plugins, linked into the image"
+pass "the profile holds the 12 built-in plugins, linked into the image"
 
 [ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
 curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"
@@ -265,9 +269,9 @@ curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
 grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the console does not report dsh $REPORTED as installed"
 grep -q '"status":"ready"' "$WORK/state.json" || fail "the console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
 grep -q '"problems":\[\]' "$WORK/state.json" || fail "the console reports a problem: $(grep -o '"problems":\[[^]]*\]' "$WORK/state.json")"
-grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":11," "$WORK/state.json" || fail "the console does not report the 11 built-in plugins"
+grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":12," "$WORK/state.json" || fail "the console does not report the 12 built-in plugins"
 curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the console page was not served"
-pass "the console reports dsh $REPORTED installed and ready with 11 built-in plugins, nothing left undone, and serves its page"
+pass "the console reports dsh $REPORTED installed and ready with 12 built-in plugins, nothing left undone, and serves its page"
 
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.

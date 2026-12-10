@@ -139,7 +139,8 @@ name, the favicons and the icons of an installed app, and the wording in dsh's c
 The others add a dispatcher, session and skill mentions, sidebar tweaks, a usage report, session
 archiving, web search through SearXNG, the SKIDDPH writing style, and the `/apps` path. One takes
 the official DeepSeek provider out, and with it the prompt for a DeepSeek API key on the first
-visit. The Models page then starts with your own providers.
+visit. The Models page then starts with your own providers. Another gives each session its own
+GitHub profile.
 
 How it is put together:
 
@@ -166,6 +167,11 @@ start adds it again.
 upstream's image keeps global npm packages. The build installs that package there
 (`MCP_SEARXNG_VERSION`). The SearXNG instance it asks is the one the plugin names.
 
+`@local/dsh-github-connector` gives each session its own GitHub profile, picked from a chip beside
+the message box. It keeps its credentials under `~/.dsh/github-connector`, and the host has to
+reach `github.com` and `api.github.com`. Its runner calls `gh`. The plugin declares dsh
+`0.2.2-rc.5` in its `engines` field, so it is tied to that version.
+
 To take a newer commit of the plugins, change `PLUGINS_REF` and rebuild. A new dsh version can
 change the bundles the patch scripts edit. A patch that no longer finds its text fails, which
 fails the build. After an install from the console it is shown there instead, and dsh still starts.
@@ -182,20 +188,20 @@ and the compose file do. A fresh volume is filled from the image, so the version
 built with is installed from the start. Later, a newer image does not replace what the volume
 holds. The console shows both versions and offers to install the bundled one.
 
-The image also carries tools for the agent's shell: git, curl, wget, nano, jq, procps, unzip, vim,
-openssh-client, zip, htop, tmux, tree, openssl, build-essential, bash-completion, ripgrep and
-sqlite3. pnpm is what `dsh` manages plugins with, and uv runs the `uvx`-launched MCP servers that
-many plugins use.
+The image also carries tools for the agent's shell: git, gh, curl, wget, nano, jq, procps, unzip,
+vim, openssh-client, zip, htop, tmux, tree, openssl, build-essential, bash-completion, ripgrep and
+sqlite3. gh is the GitHub CLI, which the GitHub profiles plugin's runner calls. pnpm is what `dsh`
+manages plugins with, and uv runs the `uvx`-launched MCP servers that many plugins use.
 
 Python 3 comes with pip, with `python3 -m venv`, and with the headers for compiling an extension.
 The system Python is closed to pip, as Debian ships it (PEP 668): install into a virtual
 environment, or let uv make one (`uv venv`, `uv pip install`, `uvx`). `UV_LINK_MODE=copy` is set,
 because the workspace is usually a volume and uv cannot hardlink from its cache into one.
 
-Not in the image: the GitHub CLI, cloud CLIs, the Docker CLI, Go, Rust, Java, ffmpeg, ImageMagick
-and Chromium. dsh needs none of them: it ships its own ripgrep, and a LibreOffice engine on
-WebAssembly for Office files. Its sandbox would prefer bubblewrap, which cannot create its
-namespaces inside a container like this one, and falls back to Landlock, which works there.
+Not in the image: cloud CLIs, the Docker CLI, Go, Rust, Java, ffmpeg, ImageMagick and Chromium.
+dsh needs none of them: it ships its own ripgrep, and a LibreOffice engine on WebAssembly for Office
+files. Its sandbox would prefer bubblewrap, which cannot create its namespaces inside a container
+like this one, and falls back to Landlock, which works there.
 
 ## Configuration
 
@@ -227,7 +233,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `3b278db` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `b884bbd` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
@@ -295,7 +301,7 @@ real thing. It takes an image, starts it with Basic Auth on, and checks what is 
 first visit, page, scripts, WebSocket, refusals, what the console reports, the health status the
 container engine reports, and a clean stop. It also checks what the image did to dsh: no telemetry
 package is left, the overlay switches the four rows off, the official DeepSeek provider is off, the
-profile holds the eleven plugins, the running dsh carries the overlay, and the page and its scripts
+profile holds the twelve plugins, the running dsh carries the overlay, and the page and its scripts
 carry the brand. In `EXPECT_DSH_VERSION` it takes a version the image has to contain.
 
 With podman, build with `podman build --format docker`. In the OCI image format buildah leaves out
@@ -374,7 +380,7 @@ app/test/                  the tests and the stand-ins they use
 | dsh exits | the proxy keeps running and answers `502` | the console stays up and shows it, and starts dsh again from the page |
 | Variants | `DEV_TOOLS`, with `admin` as one of its values and tools listed in `.build-variants` | none: one image with the tools and the console |
 | `test` variant | adds one of the author's own plugins | not carried over |
-| Plugins | none | the eleven plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
+| Plugins | none | the twelve plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
 | Telemetry | on, as dsh ships it | switched off, and the packages removed from the image |
 | Python | `python3`, for compiling native modules | also pip, `venv` and the headers, plus ripgrep and sqlite3 |
 | Workspace | the image's `/app`, where the proxy's own code is | `/workspace` |
