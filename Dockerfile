@@ -88,7 +88,7 @@ RUN apt-get update \
 # The checkout keeps its .git, so the console can move it to a newer commit later ("Update
 # plugins", or dshxd plugins update). Give /opt/dsh-plugins a volume for that to outlive the
 # container.
-ARG PLUGINS_REF=fc88459d42e4aa3e5993c12d16d289f4303d7a52
+ARG PLUGINS_REF=1c9bcac63902a9fa467499fbb3a28579d4342d60
 RUN git init -q /opt/dsh-plugins \
     && git -C /opt/dsh-plugins remote add origin https://github.com/eru123/dsh-plugins \
     && git -C /opt/dsh-plugins fetch -q --depth 1 origin "${PLUGINS_REF}" \
