@@ -7,7 +7,7 @@ import { customizeDsh } from '../lib/customize.js';
 import { createLogger } from '../lib/log.js';
 import { installedVersion, startDsh } from '../lib/dsh.js';
 import { DEFAULT_REGISTRY, fetchVersions, installDsh, validRegistry, validVersionSpec } from '../lib/npm.js';
-import { checkoutCommit, isCheckout, pluginsCommit, updatePlugins } from '../lib/plugins.js';
+import { checkoutCommit, describePlugins, isCheckout, pluginsCommit, remoteCommit, updatePlugins } from '../lib/plugins.js';
 import { pathnameOf, readJson, sendJson, serveHealth } from '../lib/http.js';
 import { isDocumentRequest } from '../lib/upstream.js';
 
@@ -16,6 +16,8 @@ const PAGE = new URL('./index.html', import.meta.url);
 const VERSIONS_CACHE_MS = 5 * 60_000;
 // How often an idle event stream says something, so a proxy in front does not close it.
 const PING_MS = 20_000;
+// How long a look at the plugins' origin is reused.
+const REMOTE_CACHE_MS = 5 * 60_000;
 
 // Shown in place of dsh while it restarts. It asks the console when dsh is back and then loads
 // the page that was asked for. The text is dsh's own word for itself in this image.
@@ -75,6 +77,8 @@ export function createConsole({
   commit = pluginsCommit(),
   // Moves the plugins checkout; replaced in tests.
   update = updatePlugins,
+  // Asks the checkout's origin where a branch is; replaced in tests.
+  lookupRemote = remoteCommit,
 }) {
   const dshBin = path.join(config.installDir, 'bin', 'dsh');
   const settingsFile = path.join(config.installDir, '.dshxd', 'state.json');
@@ -96,6 +100,31 @@ export function createConsole({
     renameSync(`${settingsFile}.tmp`, settingsFile);
   }
 
+  // What happened, newest first, for the page: restarts, installs, plugin updates. Kept beside
+  // the settings so it outlives the container, and short.
+  const activityFile = path.join(config.installDir, '.dshxd', 'activity.json');
+  const ACTIVITY_LIMIT = 40;
+  let activity = [];
+  try {
+    const stored = JSON.parse(readFileSync(activityFile, 'utf8'));
+    if (Array.isArray(stored)) activity = stored.slice(0, ACTIVITY_LIMIT);
+  } catch {
+    // Nothing recorded yet.
+  }
+  /** Records one event. `kind` is ok, info, warn or error; `text` says what, `detail` how. */
+  function record(kind, text, detail = '') {
+    const entry = { at: new Date().toISOString(), kind, text, ...(detail ? { detail: String(detail).slice(0, 200) } : {}) };
+    activity = [entry, ...activity].slice(0, ACTIVITY_LIMIT);
+    try {
+      mkdirSync(path.dirname(activityFile), { recursive: true });
+      writeFileSync(`${activityFile}.tmp`, `${JSON.stringify(activity, null, 1)}\n`);
+      renameSync(`${activityFile}.tmp`, activityFile);
+    } catch (error) {
+      log.warn(`activity could not be saved: ${error.message}`);
+    }
+    broadcast('activity', entry);
+  }
+
   // The dsh version the image was built with. It lives outside the install directory, which is
   // usually a volume holding whatever was installed last.
   let bundled = null;
@@ -111,6 +140,8 @@ export function createConsole({
   let dsh = null;
   let booting = null;
   let closing = false;
+  // When the running dsh became ready, for the page's uptime.
+  let startedAt = null;
   // dsh and its plugins learn where the control socket is from DSHXD_SOCKET, and its shell can
   // run the dshxd command with it.
   const dshEnvironment = {
@@ -168,6 +199,7 @@ export function createConsole({
   function release(started) {
     if (dsh !== started) return false;
     dsh = null;
+    startedAt = null;
     status = 'stopped';
     token.reset();
     // Everything the pool still holds went to the process that is on its way out.
@@ -206,7 +238,10 @@ export function createConsole({
     }
     dsh = started;
     started.exited.then(({ code, signal }) => {
-      if (release(started)) log.warn(`dsh exited (code ${code}, signal ${signal ?? 'none'}); /__admin/ can start it again`);
+      if (release(started)) {
+        log.warn(`dsh exited (code ${code}, signal ${signal ?? 'none'}); /__admin/ can start it again`);
+        record('error', 'dsh stopped on its own', `exit code ${code}${signal ? `, signal ${signal}` : ''}`);
+      }
     });
 
     const seconds = config.startupTimeoutMs / 1000;
@@ -223,6 +258,7 @@ export function createConsole({
     if (dsh !== started) return { ok: false, reason: 'dsh was stopped while starting' };
 
     status = 'ready';
+    startedAt = new Date().toISOString();
     log.info(`dsh ${installedVersion(config.installDir) ?? 'unknown version'} is listening on ${upstream.origin}`);
     return { ok: true };
   }
@@ -240,6 +276,7 @@ export function createConsole({
   async function stop() {
     const current = dsh;
     dsh = null;
+    startedAt = null;
     status = installedVersion(config.installDir) === null ? 'not installed' : 'stopped';
     token.reset();
     upstream.reset();
@@ -250,14 +287,17 @@ export function createConsole({
   // page that waits, instead of the console.
   let restarting = false;
 
-  async function restart() {
+  async function restart(reason = 'from the console') {
     restarting = true;
     pending = null;
     announce();
     try {
       if (booting) await booting;
       await stop();
-      return await boot();
+      const result = await boot();
+      if (result.ok) record('ok', 'Restarted dsh', reason);
+      else record('error', 'dsh did not come back after a restart', result.reason);
+      return result;
     } finally {
       restarting = false;
     }
@@ -285,7 +325,7 @@ export function createConsole({
     if (when === 'now') {
       if (restarting) return { ok: true, restarting: true };
       log.info(`restart requested${reason ? `: ${reason}` : ''}`);
-      setTimeout(() => restart().catch((error) => log.error(`restart failed: ${error.message}`)), 250);
+      setTimeout(() => restart(reason || 'asked for right away').catch((error) => log.error(`restart failed: ${error.message}`)), 250);
       return { ok: true, restarting: true };
     }
     if (when !== 'idle') return { ok: false, status: 400, error: 'when must be "now" or "idle"' };
@@ -298,6 +338,7 @@ export function createConsole({
     }
     pending = { reason, requestedAt: new Date().toISOString() };
     log.info(`restart requested for when dsh is idle${reason ? `: ${reason}` : ''}`);
+    record('info', 'Restart waiting for idle sessions', reason);
     announce();
     return { ok: true, pending };
   }
@@ -305,6 +346,7 @@ export function createConsole({
   function cancelRestart() {
     const had = pending !== null;
     pending = null;
+    if (had) record('warn', 'Waiting restart cancelled');
     announce();
     return { ok: true, cancelled: had };
   }
@@ -319,6 +361,18 @@ export function createConsole({
       clearInterval(ping);
       watchers.delete(res);
     });
+  }
+
+  // Where the followed branch is on the checkout's origin, asked at most every few minutes.
+  let remote = null;
+  async function remoteState(force) {
+    const ref = settings.pluginsRef ?? config.pluginsRef;
+    const fresh = remote && remote.ref === ref && Date.now() - remote.checkedAt < REMOTE_CACHE_MS;
+    if (!force && fresh) return remote;
+    const commit = await lookupRemote({ pluginsDir: config.pluginsDir, ref, env: dshEnvironment });
+    const current = pluginsCommitNow();
+    remote = { ref, commit, checkedAt: Date.now(), behind: commit !== null && current !== null && commit !== current };
+    return remote;
   }
 
   // Updating the plugins checkout
@@ -341,12 +395,15 @@ export function createConsole({
         persist();
       }
       const changed = result.from !== result.to;
+      if (changed) record('info', `Plugins ${String(result.from ?? 'unknown').slice(0, 7)} to ${String(result.to).slice(0, 7)}`, `on ${target}`);
+      remote = null;
       let restarted = { ok: true, skipped: true };
       if (changed && when !== 'none') {
         restarted = requestRestart({ when, reason: `plugins updated to ${String(result.to).slice(0, 7)}` });
       }
       return { ok: true, ref: target, from: result.from, to: result.to, changed, restart: restarted };
     } catch (error) {
+      record('error', 'Plugin update failed', error.message);
       return { ok: false, status: 400, error: error.message };
     } finally {
       updating = false;
@@ -398,10 +455,12 @@ export function createConsole({
       persist();
       job.ok = true;
       emit(`installed dsh ${installed}`);
+      record('ok', `Installed dsh ${installed}`, `asked for ${version}`);
       broadcast('done', { ok: true, version: installed });
     } catch (error) {
       job.ok = false;
       emit(`error: ${error.message}`);
+      record('error', `Install of dsh ${version} failed`, error.message.split('\n')[0]);
       // Whatever was installed before is still on disk, so it goes back up.
       broadcast('done', { ok: false, version: null });
     }
@@ -433,8 +492,10 @@ export function createConsole({
       install: { ...job },
       registry: registryInfo(),
       customization: { commit: pluginsCommitNow(), ...customization },
-      plugins: { ...pluginsInfo(), updating },
+      plugins: { ...pluginsInfo(), updating, list: describePlugins({ pluginsDir: config.pluginsDir, home: config.home }), remote },
       restart: restartState(),
+      startedAt,
+      activity,
     };
   }
 
@@ -462,6 +523,9 @@ export function createConsole({
     if (endpoint === 'GET /__admin/api/state') {
       const refresh = url.searchParams.get('refresh') === '1';
       return sendJson(res, 200, { ...snapshot(), versions: await versions(refresh) });
+    }
+    if (endpoint === 'GET /__admin/api/plugins/remote') {
+      return sendJson(res, 200, await remoteState(url.searchParams.get('refresh') === '1'));
     }
     if (endpoint === 'GET /__admin/api/versions') {
       const refresh = url.searchParams.get('refresh') === '1';
@@ -496,6 +560,11 @@ export function createConsole({
       return sendJson(res, 202, { ok: true, version });
     }
     if (url.pathname === '/__admin/api/restart') {
+      // "idle" leaves the moment to dsh-reload; without a body this restarts right away.
+      if (body.when === 'idle') {
+        const result = requestRestart({ when: 'idle', reason: 'from the console' });
+        return sendJson(res, result.ok ? 200 : result.status, result);
+      }
       return sendJson(res, 200, await restart());
     }
     if (url.pathname === '/__admin/api/restart/cancel') {

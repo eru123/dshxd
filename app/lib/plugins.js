@@ -154,8 +154,8 @@ export function restoreOriginals(installDir) {
   return restored;
 }
 
-const git = (pluginsDir, args, { env, onLine }) =>
-  runCommand('git', ['-C', pluginsDir, ...args], { env: { ...env, GIT_TERMINAL_PROMPT: '0' }, onLine });
+const git = (pluginsDir, args, { env, onLine, timeoutMs = 0 }) =>
+  runCommand('git', ['-C', pluginsDir, ...args], { env: { ...env, GIT_TERMINAL_PROMPT: '0' }, onLine, timeoutMs });
 
 /**
  * Moves the plugins checkout to the newest commit of `ref` (a branch, tag or commit) on its
@@ -275,4 +275,66 @@ export async function applyCorePatches({ pluginsDir, env, log, patches }) {
     log.info(`${script}: ${lines.at(-1) ?? 'ran without output'}`);
   }
   return true;
+}
+
+/** The title a plugin gives itself in locale/en.json, or null. */
+function pluginTitle(directory) {
+  try {
+    const title = JSON.parse(readFileSync(path.join(directory, 'locale', 'en.json'), 'utf8'))?.meta?.title;
+    return typeof title === 'string' && title.trim() !== '' ? title.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Each plugin the checkout lists, as the console page shows it: its directory, its package name,
+ * its title, and whether the profile holds it and has it switched on. Never throws: a checkout
+ * that cannot be read gives an empty list.
+ */
+export function describePlugins({ pluginsDir, home, profile = 'web' }) {
+  let list;
+  try {
+    list = pluginList(pluginsDir).plugins;
+  } catch {
+    return [];
+  }
+  let manifest = {};
+  try {
+    manifest = JSON.parse(readFileSync(path.join(home, 'profiles', profile, 'package.json'), 'utf8'));
+  } catch {
+    // No profile yet.
+  }
+  const dependencies = manifest.dependencies ?? {};
+  const bundles = new Set(manifest.dsh?.profile?.bundles ?? []);
+  return list.map((directory) => {
+    const location = path.join(pluginsDir, 'plugins', directory);
+    let name = null;
+    try {
+      name = JSON.parse(readFileSync(path.join(location, 'package.json'), 'utf8')).name ?? null;
+    } catch {
+      // Listed but missing; shown as such.
+    }
+    const held = name !== null && Object.hasOwn(dependencies, name);
+    return { directory, name, title: pluginTitle(location), held, enabled: held && bundles.has(name) };
+  });
+}
+
+/**
+ * The commit `ref` points at on the checkout's origin, without fetching anything. Null when it
+ * cannot be asked (no checkout, no network, no such ref).
+ */
+export async function remoteCommit({ pluginsDir, ref, env = process.env, timeoutMs = 15_000 }) {
+  if (!isCheckout(pluginsDir) || typeof ref !== 'string' || !/^[\w./-]+$/.test(ref) || ref.startsWith('-')) return null;
+  if (SHA.test(ref)) return ref;
+  const lines = [];
+  try {
+    await git(pluginsDir, ['ls-remote', 'origin', `refs/heads/${ref}`, `refs/tags/${ref}`, `refs/tags/${ref}^{}`], { env, timeoutMs, onLine: (line) => lines.push(line) });
+  } catch {
+    return null;
+  }
+  // Prefer a branch, then a tag (a peeled tag names its commit), then whatever matched.
+  const rows = lines.map((line) => line.split('\t')).filter(([sha]) => SHA.test(sha));
+  const pick = (want) => rows.find(([, name]) => name === want)?.[0];
+  return pick(`refs/heads/${ref}`) ?? pick(`refs/tags/${ref}^{}`) ?? pick(`refs/tags/${ref}`) ?? rows[0]?.[0] ?? null;
 }

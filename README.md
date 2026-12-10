@@ -218,10 +218,24 @@ itself, without anyone opening the console:
 
 ## Admin console
 
-The image serves a console at `/__admin/` that lists the releases on npm, installs the one you
-pick, restarts dsh, and changes the npm registry. Installing stops dsh first, streams npm's output
-to the page, and starts dsh again. If the install fails, the page shows npm's reason and the
-previous version goes back up.
+The image serves a console at `/__admin/`. A strip at the top shows dsh's state and uptime, the
+installed version, how many plugins are on and at which commit, and any restart that is waiting.
+Below it:
+
+- **Plugins**: the checkout's commit, the branch it follows, and the commit the image was built
+  with. The page asks GitHub where that branch is (at most every five minutes) and says when it
+  has moved on. Update plugins fetches it. Each plugin is listed, with the ones switched off on
+  the Plugins page or missing from the profile marked.
+- **dsh version**: npm's dist-tags as rows, with the installed one marked, and a field for any
+  other version. Installing stops dsh first, streams npm's output to the page, and starts dsh
+  again. If the install fails, the page shows npm's reason and the previous version goes back up.
+- **Restart**: "When idle" waits for dsh-reload to see every session idle, "Now" restarts right
+  away. "When idle" is offered only while dsh-reload is connected.
+- **Activity**: restarts, installs, plugin updates and unexpected exits, newest first. The last
+  40 are kept in `/opt/dsh/.dshxd/activity.json`.
+- **npm registry**: where dsh is downloaded from.
+
+The page follows the system's light or dark setting, and stacks into one column on a phone.
 
 It installs into `/opt/dsh`, so give that directory a volume, as the `docker run` example above
 and the compose file do. A fresh volume is filled from the image, so the version the image was

@@ -14,7 +14,7 @@ import { describe as describeAnswer, parse } from '../bin/dshxd.js';
 import { loadConfig } from '../lib/config.js';
 import { controlRequest, listenControl } from '../lib/control.js';
 import { createLaunchToken } from '../lib/launch-token.js';
-import { BUILTIN_PLUGINS, CORE_PATCHES, checkoutCommit, pluginList, restoreOriginals, updatePlugins } from '../lib/plugins.js';
+import { BUILTIN_PLUGINS, CORE_PATCHES, checkoutCommit, describePlugins, pluginList, remoteCommit, restoreOriginals, updatePlugins } from '../lib/plugins.js';
 import { createProxyServer } from '../lib/proxy.js';
 import { createUpstream } from '../lib/upstream.js';
 import { close, freePort, listen, quiet, until, writeStandIns } from './stand-ins.js';
@@ -47,6 +47,25 @@ test('the checkout names its own plugins and patches, and a broken list is an er
   assert.throws(() => pluginList(checkout), /needs "plugins" and "corePatches"/);
   write(path.join(checkout, 'dshxd.json'), JSON.stringify({ plugins: ['../../etc'], corePatches: ['x.mjs'] }));
   assert.throws(() => pluginList(checkout), /outside the checkout/);
+});
+
+test('each listed plugin is described with its title and whether the profile has it on', () => {
+  const checkout = path.join(sandbox, 'describe');
+  const home = path.join(sandbox, 'describe-home');
+  write(path.join(checkout, 'dshxd.json'), JSON.stringify({ plugins: ['dsh-a', 'dsh-b', 'dsh-c', 'dsh-gone'], corePatches: ['x.mjs'] }));
+  for (const name of ['dsh-a', 'dsh-b', 'dsh-c']) write(path.join(checkout, 'plugins', name, 'package.json'), JSON.stringify({ name: `@local/${name}` }));
+  write(path.join(checkout, 'plugins', 'dsh-a', 'locale', 'en.json'), JSON.stringify({ meta: { title: 'Files' } }));
+  write(path.join(home, 'profiles', 'web', 'package.json'), JSON.stringify({
+    dependencies: { '@local/dsh-a': 'link:a', '@local/dsh-b': 'link:b' },
+    dsh: { profile: { bundles: ['@local/dsh-a'] } },
+  }));
+  assert.deepEqual(describePlugins({ pluginsDir: checkout, home }), [
+    { directory: 'dsh-a', name: '@local/dsh-a', title: 'Files', held: true, enabled: true },
+    { directory: 'dsh-b', name: '@local/dsh-b', title: null, held: true, enabled: false },
+    { directory: 'dsh-c', name: '@local/dsh-c', title: null, held: false, enabled: false },
+    { directory: 'dsh-gone', name: null, title: null, held: false, enabled: false },
+  ]);
+  assert.deepEqual(describePlugins({ pluginsDir: path.join(sandbox, 'nothing'), home }).length, BUILTIN_PLUGINS.length, 'no checkout: the fallback list, none held');
 });
 
 test('the commit is read from the checkout, detached, on a branch, or from packed refs', () => {
@@ -111,6 +130,17 @@ test('updating follows the branch, and refuses to throw away local changes unles
     { from: first, to: second },
   );
   assert.equal(readFileSync(path.join(checkout, 'README.md'), 'utf8'), 'two\n');
+
+  // The page asks where the branch is without fetching.
+  write(path.join(origin, 'README.md'), 'three\n');
+  gitIn(origin, 'commit', '-q', '-am', 'three');
+  gitIn(origin, 'tag', '-a', 'v3', '-m', 'v3');
+  const third = gitIn(origin, 'rev-parse', 'HEAD');
+  assert.equal(await remoteCommit({ pluginsDir: checkout, ref: 'main' }), third);
+  assert.equal(await remoteCommit({ pluginsDir: checkout, ref: 'v3' }), third, 'an annotated tag names its commit');
+  assert.equal(await remoteCommit({ pluginsDir: checkout, ref: 'nope' }), null);
+  assert.equal(await remoteCommit({ pluginsDir: origin + '-none', ref: 'main' }), null);
+  assert.equal(checkoutCommit(checkout), second, 'and nothing moved');
   await assert.rejects(updatePlugins({ pluginsDir: checkout, ref: '--upload-pack=x', log: quiet }), /is not a branch, tag or commit/);
   await assert.rejects(updatePlugins({ pluginsDir: origin + '-none', ref: 'main', log: quiet }), /is not a git checkout/);
 });
@@ -196,7 +226,8 @@ before(async () => {
     updates.push({ ref, force });
     return ref === 'same' ? { from: 'a'.repeat(40), to: 'a'.repeat(40) } : { from: 'a'.repeat(40), to: 'b'.repeat(40) };
   };
-  admin = createConsole({ config, upstream, token, log: quiet, env: process.env, npm: standIns.npm, bundledVersionFile: '/nonexistent', commit: null, update });
+  const lookupRemote = async ({ ref }) => (ref === 'offline' ? null : 'c'.repeat(40));
+  admin = createConsole({ config, upstream, token, log: quiet, env: process.env, npm: standIns.npm, bundledVersionFile: '/nonexistent', commit: null, update, lookupRemote });
   closeControl = await listenControl({ socketPath, handler: admin.control, log: quiet });
   proxy = createProxyServer({ config: {}, upstream, token, route: admin.route });
   proxyPort = await listen(proxy.server);
@@ -286,4 +317,23 @@ test('an update restarts dsh only when the commit moved, and remembers the branc
 test('unknown requests are refused', async () => {
   assert.equal((await call('GET', '/v1/nothing')).status, 404);
   assert.equal((await call('POST', '/v1/nothing', {})).status, 404);
+});
+
+test('the page gets uptime, the plugin list, where the branch is, and what happened', async () => {
+  const state = admin.snapshot();
+  assert.equal(state.status, 'ready');
+  assert.ok(Date.now() - Date.parse(state.startedAt) < 60_000, 'when dsh became ready');
+  assert.ok(Array.isArray(state.plugins.list));
+
+  const remote = await page('/__admin/api/plugins/remote?refresh=1');
+  const body = JSON.parse(remote.text);
+  assert.equal(body.commit, 'c'.repeat(40));
+  assert.equal(body.behind, false, 'without a known local commit nothing counts as behind');
+  assert.equal(admin.snapshot().plugins.remote.commit, 'c'.repeat(40), 'and the state carries it');
+
+  const texts = admin.snapshot().activity.map((entry) => entry.text);
+  for (const expected of ['Restarted dsh', 'Restart waiting for idle sessions', 'Waiting restart cancelled', 'Plugins aaaaaaa to bbbbbbb']) {
+    assert.ok(texts.includes(expected), `activity has "${expected}"`);
+  }
+  assert.ok(admin.snapshot().activity.every((entry) => ['ok', 'info', 'warn', 'error'].includes(entry.kind) && entry.at));
 });

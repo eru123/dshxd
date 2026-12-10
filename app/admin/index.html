@@ -6,260 +6,557 @@
 <title>dshxd admin</title>
 <style>
   :root {
-    color-scheme: light dark;
-    --page: #f4f6f9; --card: #ffffff; --line: #dde3ea; --text: #1d2530; --muted: #66717f;
-    --accent: #4338ca; --accent-ink: #ffffff; --ok: #15803d; --bad: #b91c1c; --warn: #a16207;
-    --log: #101827; --log-text: #cdd6e4;
+    color-scheme: dark;
+    --bg: #0b0f14; --panel: #121820; --panel2: #161d27; --well: #0d1219; --line: #232c38; --line2: #2c3746;
+    --text: #e7ecf3; --muted: #8b97a7; --dim: #5f6b7b;
+    --accent: #8b8cf8; --accent-ink: #0b0f14; --ok: #3ecf8e; --warn: #f5b84b; --bad: #f2706b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
-  @media (prefers-color-scheme: dark) {
+  @media (prefers-color-scheme: light) {
     :root {
-      --page: #0f141a; --card: #171e27; --line: #2a3441; --text: #e6ebf2; --muted: #94a0af;
-      --accent: #818cf8; --accent-ink: #0f141a; --ok: #4ade80; --bad: #f87171; --warn: #fbbf24;
+      color-scheme: light;
+      --bg: #f4f6f9; --panel: #ffffff; --panel2: #f7f9fb; --well: #f1f4f8; --line: #e2e7ee; --line2: #d5dce5;
+      --text: #18202b; --muted: #5f6b7b; --dim: #8b97a7; --accent: #5b5ce6; --accent-ink: #ffffff;
+      --ok: #15803d; --warn: #a16207; --bad: #c2410c;
     }
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 24px 16px 48px; background: var(--page); color: var(--text);
-    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main, header { max-width: 860px; margin: 0 auto; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
-  h2 { margin: 0 0 14px; font-size: 15px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   a { color: var(--accent); font-weight: 600; text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; margin-bottom: 16px;
-  }
-  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin: 0; }
-  .facts dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
-  .facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
-  .badge { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 13px; background: var(--line); }
-  .badge[data-state="ready"] { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-  .badge[data-state="stopped"], .badge[data-state="not installed"] { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
-  .badge[data-state="starting"] { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-  form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  label { color: var(--muted); font-size: 13px; }
-  input {
-    flex: 1 1 240px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px;
-    background: var(--page); color: var(--text); font: inherit;
-  }
-  input:invalid:not(:placeholder-shown) { border-color: var(--bad); }
-  button {
-    padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
-    font: inherit; font-weight: 600; cursor: pointer;
-  }
-  button.secondary { background: var(--line); color: var(--text); }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
-  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .tag {
-    padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--page);
-    color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
-  }
-  .tag span { color: var(--muted); }
-  .log {
-    margin: 14px 0 0; padding: 12px 14px; min-height: 96px; max-height: 320px; overflow: auto;
-    background: var(--log); color: var(--log-text); border-radius: 8px; white-space: pre-wrap;
-    overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  .log:empty::before { content: "Install output appears here."; opacity: 0.6; }
-  .notice { margin: 14px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
-  .notice:empty { display: none; }
-  .notice.error { color: var(--bad); }
-  code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  button, input { font: inherit; }
   [hidden] { display: none !important; }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+
+  .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 28px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+  .mark small { padding: 2px 8px; border: 1px solid var(--line2); border-radius: 6px; color: var(--muted); font-size: 11px; letter-spacing: 0.12em; font-weight: 600; }
+  .sp { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line2); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+  [data-state="ready"] .dot, .dot[data-state="ready"] { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+  [data-state="starting"] .dot, [data-state="restarting"] .dot { background: var(--warn); }
+  [data-state="stopped"] .dot, [data-state="not installed"] .dot { background: var(--bad); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line2); background: var(--panel2); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: var(--dim); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+  .btn.ghost { background: transparent; }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+  .btn.wide { width: 100%; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 28px 60px; }
+  .hero { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 18px; }
+  .hero > div { background: var(--panel); padding: 16px 18px; min-width: 0; }
+  .k { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+  .v { margin-top: 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .v small { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-left: 6px; }
+  .v.md { font-size: 15px; }
+  .state { display: flex; align-items: center; gap: 12px; }
+  .badge { width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--dim) 18%, transparent); color: var(--muted); font-size: 18px; font-weight: 700; }
+  .state[data-state="ready"] .badge { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+  .state[data-state="starting"] .badge, .state[data-state="restarting"] .badge { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+  .state[data-state="stopped"] .badge, .state[data-state="not installed"] .badge { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+
+  .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .ch { display: flex; align-items: center; gap: 10px; padding: 15px 18px; border-bottom: 1px solid var(--line); }
+  .ch h2 { margin: 0; font-size: 14.5px; font-weight: 650; }
+  .ch p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .cb { padding: 16px 18px; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .notice { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; border: 1px solid var(--line2); background: var(--panel2); white-space: pre-line; }
+  .notice.info { background: color-mix(in srgb, var(--accent) 9%, transparent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+  .notice.warn { background: color-mix(in srgb, var(--warn) 9%, transparent); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+  .notice.bad { background: color-mix(in srgb, var(--bad) 9%, transparent); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+  .notice.ok { background: color-mix(in srgb, var(--ok) 9%, transparent); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+  .notice:empty { display: none; }
+  .gap { margin-top: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .input { flex: 1; min-width: 180px; height: 36px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 9px; background: var(--well); color: var(--text); font-size: 13px; }
+  .input::placeholder { color: var(--dim); }
+  .input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+
+  .plist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+  .pi { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); font-size: 13px; min-width: 0; }
+  .pi i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .pi i.off { background: var(--dim); } .pi i.missing { background: var(--bad); }
+  .pi span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pi em { font-style: normal; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+  .more { margin-top: 10px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; cursor: pointer; text-align: left; }
+  .more:hover { color: var(--text); }
+
+  .vers { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .ver { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+  .ver b { font-size: 12px; color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ver .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); font-weight: 600; }
+  .log { margin: 12px 0 0; background: #080b10; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: 12px/1.7 var(--mono); color: #aeb9c9; min-height: 64px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .log:empty::before { content: "Install output appears here."; color: #5f6b7b; }
+  .log .t { color: #5f6b7b; } .log .g { color: #3ecf8e; } .log .r { color: #f2706b; }
+
+  .seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--well); border: 1px solid var(--line); }
+  .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--panel2); color: var(--text); box-shadow: 0 0 0 1px var(--line2); }
+  .seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .feed { list-style: none; margin: 0; padding: 0; }
+  .feed li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .feed li:last-child { border: 0; }
+  .feed .ic { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
+  .feed .ic[data-kind="ok"] { background: var(--ok); } .feed .ic[data-kind="warn"] { background: var(--warn); } .feed .ic[data-kind="error"] { background: var(--bad); }
+  .feed time { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .feed .empty { display: block; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20; padding: 8px 14px; border-radius: 9px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600; }
+
+  @media (max-width: 820px) {
+    .top { padding: 10px 14px; } .top .wide-only { display: none; }
+    .wrap { padding: 16px 14px 40px; }
+    .hero { grid-template-columns: 1fr 1fr; } .hero > div:first-child, .hero > div:last-child { grid-column: 1 / -1; }
+    .grid { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: 1fr 1fr; } .plist { grid-template-columns: 1fr; }
+    .ch { flex-wrap: wrap; } .ch .btn { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>dshxd admin</h1>
-  <a id="open" href="/">Open dsh</a>
+<header class="top">
+  <div class="mark">
+    <svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true"><path d="M3 20 9 2M9 20 15 2" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M19 14v7M15.5 17.5h7" stroke="#f07c33" stroke-width="2.6" stroke-linecap="round"/></svg>
+    SKIDDPH <small>ADMIN</small>
+  </div>
+  <span class="sp"></span>
+  <span id="pill" class="pill wide-only" data-state="stopped"><span class="dot"></span><span id="pill-text">Loading...</span></span>
+  <button id="top-restart" class="btn ghost wide-only" type="button">↻ Restart</button>
+  <a id="open" class="btn primary" href="/">Open Harness ↗</a>
 </header>
 
-<main>
-  <section class="card">
-    <h2>Status</h2>
-    <dl class="facts">
-      <div><dt>Installed</dt><dd id="installed">Loading...</dd></div>
-      <div><dt>dsh</dt><dd><span id="status" class="badge">...</span></dd></div>
-      <div><dt>Bundled with this image</dt><dd id="bundled">-</dd></div>
-      <div><dt>Installed at</dt><dd id="installed-at">-</dd></div>
-      <div><dt>Built-in plugins</dt><dd id="plugins">-</dd></div>
-    </dl>
-    <div class="actions">
-      <button id="restart" class="secondary" type="button">Restart dsh</button>
-      <button id="install-bundled" type="button" hidden>Install the bundled version</button>
+<main class="wrap">
+  <section class="hero" aria-label="Summary">
+    <div id="state" class="state" data-state="stopped">
+      <div id="state-badge" class="badge">…</div>
+      <div><div class="k">dsh</div><div id="state-text" class="v md">Loading...</div><div id="state-sub" class="sub">-</div></div>
     </div>
-    <p id="restart-pending" class="notice" hidden>A restart is waiting for every session to be idle. <button id="restart-cancel" class="secondary" type="button">Cancel it</button></p>
-    <p id="problems" class="notice error"></p>
+    <div><div class="k">Version</div><div id="version" class="v">-</div><div id="version-sub" class="sub">-</div></div>
+    <div><div class="k">Plugins</div><div class="v"><span id="plugin-count">-</span><small id="plugin-word">active</small></div><div id="plugin-sub" class="sub mono">-</div></div>
+    <div><div class="k">Restart</div><div id="restart-state" class="v md">-</div><div id="restart-sub" class="sub">-</div></div>
   </section>
 
-  <section class="card">
-    <h2>Plugins</h2>
-    <dl class="facts">
-      <div><dt>Checkout</dt><dd id="plugins-dir">-</dd></div>
-      <div><dt>Commit</dt><dd id="plugins-commit">-</dd></div>
-      <div><dt>Built with this image</dt><dd id="plugins-image">-</dd></div>
-    </dl>
-    <form id="plugins-update">
-      <label for="plugins-ref">Branch, tag or commit</label>
-      <input id="plugins-ref" placeholder="main" autocomplete="off" spellcheck="false">
-      <button id="plugins-update-button" type="submit">Update plugins</button>
-    </form>
-    <p class="notice">Fetches the newest commit and restarts dsh to load it. The restart waits until no session is busy when the dsh-reload plugin is loaded, and happens right away otherwise. Inside the container, <code>dshxd plugins update</code> does the same.</p>
-    <p id="plugins-notice" class="notice"></p>
-  </section>
+  <p id="problems" class="notice bad" style="margin-bottom:18px"></p>
 
-  <section class="card">
-    <h2>Install a version</h2>
-    <div id="tags" class="tags"></div>
-    <form id="install">
-      <label for="version">Version or dist-tag</label>
-      <input id="version" list="versions" placeholder="latest" autocomplete="off" spellcheck="false" required>
-      <datalist id="versions"></datalist>
-      <button id="install-button" type="submit">Install</button>
-    </form>
-    <pre id="log" class="log"></pre>
-    <p id="install-notice" class="notice"></p>
-  </section>
+  <div class="grid">
+    <div class="stack">
+      <section class="card" aria-labelledby="plugins-h">
+        <div class="ch">
+          <div><h2 id="plugins-h">Plugins</h2><p>Built in from eru123/dsh-plugins, linked into the web profile</p></div>
+          <span class="sp"></span>
+          <a id="plugins-github" class="btn sm ghost" href="https://github.com/eru123/dsh-plugins" target="_blank" rel="noopener">View on GitHub ↗</a>
+        </div>
+        <div class="cb">
+          <div class="facts">
+            <div><div class="k">Checkout</div><div id="plugins-commit" class="v md mono">-</div></div>
+            <div><div class="k">Following</div><div id="plugins-ref" class="v md mono">-</div></div>
+            <div><div class="k">Image built with</div><div id="plugins-image" class="v md mono">-</div></div>
+          </div>
+          <p id="plugins-remote" class="notice"></p>
+          <form id="plugins-update" class="row gap">
+            <input id="plugins-ref-input" class="input" placeholder="Branch, tag or commit" autocomplete="off" spellcheck="false" aria-label="Branch, tag or commit">
+            <button id="plugins-update-button" class="btn primary" type="submit">Update plugins</button>
+          </form>
+          <p id="plugins-notice" class="notice gap"></p>
+          <div id="plugin-list" class="plist"></div>
+          <button id="plugin-more" class="more" type="button" hidden></button>
+        </div>
+      </section>
 
-  <section class="card">
-    <h2>npm registry</h2>
-    <form id="registry">
-      <label for="registry-url">Registry URL</label>
-      <input id="registry-url" type="url" placeholder="https://registry.npmjs.org/" autocomplete="off" spellcheck="false">
-      <button type="submit">Save</button>
-      <button id="registry-default" class="secondary" type="button">Use the default</button>
-    </form>
-    <p class="notice">Where dsh is downloaded from. A saved address is used first, then the container's <code>NPM_CONFIG_REGISTRY</code>.</p>
-    <p id="registry-notice" class="notice"></p>
-  </section>
+      <section class="card" aria-labelledby="version-h">
+        <div class="ch"><div><h2 id="version-h">dsh version</h2><p>Installing stops dsh, streams npm here, and starts it again</p></div></div>
+        <div class="cb">
+          <div id="tags" class="vers"></div>
+          <form id="install" class="row">
+            <input id="version-input" class="input" list="versions" placeholder="Any version or dist-tag" autocomplete="off" spellcheck="false" required aria-label="Version or dist-tag">
+            <datalist id="versions"></datalist>
+            <button id="install-button" class="btn" type="submit">Install</button>
+          </form>
+          <p id="install-notice" class="notice gap"></p>
+          <pre id="log" class="log"></pre>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card" aria-labelledby="restart-h">
+        <div class="ch"><div><h2 id="restart-h">Restart</h2><p>Loads plugin and setting changes</p></div></div>
+        <div class="cb">
+          <div class="seg" role="group" aria-label="When">
+            <button id="mode-idle" type="button" aria-pressed="true">When idle</button>
+            <button id="mode-now" type="button" aria-pressed="false">Now</button>
+          </div>
+          <p id="mode-help" class="sub" style="margin:10px 0 12px"></p>
+          <button id="restart" class="btn primary wide" type="button">Restart dsh</button>
+          <p id="restart-notice" class="notice gap"></p>
+          <div id="pending" class="notice warn gap" hidden>A restart is waiting for every session to be idle. <button id="restart-cancel" class="btn sm" type="button" style="margin-left:6px">Cancel it</button></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="activity-h">
+        <div class="ch"><div><h2 id="activity-h">Activity</h2><p>Restarts, installs and updates</p></div></div>
+        <div class="cb" style="padding-top:6px;padding-bottom:6px"><ul id="feed" class="feed"></ul></div>
+      </section>
+
+      <section class="card" aria-labelledby="registry-h">
+        <div class="ch"><div><h2 id="registry-h">npm registry</h2><p>Where dsh is downloaded from</p></div></div>
+        <div class="cb">
+          <form id="registry" class="row">
+            <input id="registry-url" class="input" type="url" placeholder="https://registry.npmjs.org/" autocomplete="off" spellcheck="false" aria-label="Registry URL">
+            <button class="btn" type="submit">Save</button>
+          </form>
+          <p id="registry-source" class="sub" style="margin:8px 0 0"></p>
+          <p id="registry-notice" class="notice gap"></p>
+        </div>
+      </section>
+    </div>
+  </div>
 </main>
 
 <script>
   const byId = (id) => document.getElementById(id);
+  const short = (sha) => (sha ? String(sha).slice(0, 7) : 'unknown');
   const json = (event) => JSON.parse(event.data);
-  let busy = false;
+  let state = null;
+  let mode = 'idle';
+  let showAll = false;
+  let installing = false;
 
-  function append(text) {
+  async function post(url, body) {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `${url} answered ${response.status}`);
+    return result;
+  }
+
+  /** Sets a notice: an Error shows as a problem, text as information, '' hides it. */
+  function notice(id, message, tone) {
+    const element = byId(id);
+    const isError = message instanceof Error;
+    element.textContent = isError ? message.message : message || '';
+    element.className = `notice ${isError ? 'bad' : tone || ''} ${element.classList.contains('gap') ? 'gap' : ''}`;
+  }
+
+  function toast(text) {
+    const element = document.createElement('div');
+    element.className = 'toast';
+    element.textContent = text;
+    document.body.append(element);
+    setTimeout(() => element.remove(), 2200);
+  }
+
+  function ago(iso) {
+    const seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (seconds < 60) return 'just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    if (seconds < 172800) return 'yesterday';
+    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  function uptime(iso) {
+    const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+    if (minutes < 1) return 'started just now';
+    if (minutes < 60) return `up ${minutes}m`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 48) return `up ${hours}h ${minutes % 60}m`;
+    return `up ${Math.floor(hours / 24)}d`;
+  }
+  const time = () => new Date().toLocaleTimeString(undefined, { hour12: false });
+
+  // The install log: each line gets a time, and success or failure lines a color.
+  function append(text, tone) {
     const log = byId('log');
-    log.textContent += `${text}\n`;
+    const line = document.createElement('div');
+    const stamp = document.createElement('span');
+    stamp.className = 't';
+    stamp.textContent = `${time()} `;
+    const body = document.createElement('span');
+    if (tone) body.className = tone;
+    body.textContent = text;
+    line.append(stamp, body);
+    log.append(line);
     log.scrollTop = log.scrollHeight;
   }
 
-  async function post(url, body) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || `${url} answered ${response.status}`);
+  const STATES = {
+    ready: ['✓', 'Ready'],
+    starting: ['…', 'Starting'],
+    restarting: ['↻', 'Restarting'],
+    stopped: ['■', 'Stopped'],
+    'not installed': ['!', 'Not installed'],
+  };
+
+  function render() {
+    if (!state) return;
+    const shown = state.restart.restarting ? 'restarting' : state.status;
+    const [glyph, label] = STATES[shown] || ['?', shown];
+    byId('state').dataset.state = shown;
+    byId('state-badge').textContent = glyph;
+    byId('state-text').textContent = label;
+    byId('state-sub').textContent = shown === 'ready' ? `Behind the proxy · ${uptime(state.startedAt || new Date().toISOString())}`
+      : shown === 'not installed' ? 'Install a version below'
+      : shown === 'stopped' ? 'Restart it, or install a version'
+      : 'Back in a few seconds';
+    byId('pill').dataset.state = shown;
+    byId('pill-text').textContent = shown === 'ready' ? `dsh running · ${uptime(state.startedAt || new Date().toISOString())}` : `dsh ${label.toLowerCase()}`;
+    const ready = state.status === 'ready';
+    byId('open').setAttribute('aria-disabled', String(!ready));
+
+    // Version
+    byId('version').textContent = state.installed || 'none';
+    byId('version-sub').textContent = !state.installed ? 'Nothing installed'
+      : !state.bundled ? 'Image version not recorded'
+      : state.bundled === state.installed ? 'Same as this image' : `This image has ${state.bundled}`;
+
+    // Plugins
+    const checkout = state.plugins;
+    const list = checkout.list || [];
+    const active = list.filter((plugin) => plugin.enabled).length;
+    byId('plugin-count').textContent = list.length ? String(active) : String(state.customization.plugins ?? 0);
+    byId('plugin-word').textContent = list.length && active !== list.length ? `of ${list.length} on` : 'active';
+    byId('plugin-sub').textContent = `${short(checkout.commit)} · ${checkout.ref}`;
+    byId('plugins-commit').textContent = short(checkout.commit);
+    byId('plugins-ref').textContent = checkout.ref;
+    byId('plugins-image').textContent = checkout.image ? short(checkout.image) : 'not recorded';
+    if (document.activeElement !== byId('plugins-ref-input')) byId('plugins-ref-input').placeholder = `Branch, tag or commit (${checkout.ref})`;
+    byId('plugins-update-button').disabled = !checkout.updatable || checkout.updating || state.install.running;
+    byId('plugins-github').href = checkout.commit ? `https://github.com/eru123/dsh-plugins/commit/${checkout.commit}` : 'https://github.com/eru123/dsh-plugins';
+    renderRemote(checkout);
+    renderPlugins(list);
+
+    // Restart
+    const restart = state.restart;
+    byId('restart-state').textContent = restart.restarting ? 'Restarting now' : restart.pending ? 'Waiting for idle' : 'None waiting';
+    byId('restart-sub').textContent = restart.pending?.reason ? restart.pending.reason : restart.watchers > 0 ? 'dsh-reload watching' : 'dsh-reload not connected';
+    byId('pending').hidden = !restart.pending;
+    const canIdle = restart.watchers > 0 && ready;
+    byId('mode-idle').disabled = !canIdle;
+    if (!canIdle && mode === 'idle') setMode('now');
+    else setMode(mode);
+    byId('restart').disabled = state.status === 'not installed' || state.install.running || restart.restarting;
+    byId('top-restart').disabled = byId('restart').disabled;
+
+    byId('problems').textContent = state.customization.problems.join('\n');
+
+    // Versions
+    renderVersions();
+    byId('install-button').disabled = state.install.running;
+
+    // Registry
+    if (document.activeElement !== byId('registry-url')) byId('registry-url').value = state.registry.effective;
+    const registry = state.registry;
+    byId('registry-source').textContent = registry.saved ? 'Saved on this console. ' : `Default, from NPM_CONFIG_REGISTRY (${registry.default}). `;
+    if (registry.saved) {
+      const reset = document.createElement('a');
+      reset.href = '#';
+      reset.textContent = 'Reset to the default';
+      reset.addEventListener('click', async (event) => {
+        event.preventDefault();
+        await post('/__admin/api/registry', { registry: '' }).catch((error) => notice('registry-notice', error));
+        refresh();
+      });
+      byId('registry-source').append(reset);
     }
-    return response.json();
+
+    renderFeed(state.activity || []);
   }
 
-  function notice(id, error) {
-    const element = byId(id);
-    element.textContent = error instanceof Error ? error.message : error || '';
-    element.classList.toggle('error', error instanceof Error);
+  function renderRemote(checkout) {
+    const remote = checkout.remote;
+    if (!checkout.updatable) return notice('plugins-remote', 'This checkout has no git history, so it only changes with a new image.', 'warn');
+    if (!remote) return notice('plugins-remote', '');
+    if (remote.commit === null) return notice('plugins-remote', `Could not ask GitHub where ${remote.ref} is.`, '');
+    if (remote.behind) return notice('plugins-remote', `↑ ${remote.ref} is at ${short(remote.commit)}. Updating restarts dsh${state.restart.watchers > 0 ? ' once no session is busy' : ''}.`, 'info');
+    return notice('plugins-remote', `Up to date with ${remote.ref}.`, 'ok');
+  }
+
+  // A plugin without a title of its own: dsh-session-mention reads as "Session mention".
+  const nameOf = (plugin) => {
+    if (plugin.title) return plugin.title;
+    const words = plugin.directory.replace(/^dsh-/, '').split('-');
+    const text = words.join(' ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  };
+
+  function renderPlugins(list) {
+    const container = byId('plugin-list');
+    const sorted = [...list].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+    const visible = showAll ? sorted : sorted.slice(0, 8);
+    container.replaceChildren(...visible.map((plugin) => {
+      const row = document.createElement('div');
+      row.className = 'pi';
+      const dot = document.createElement('i');
+      if (!plugin.name) dot.className = 'missing';
+      else if (!plugin.enabled) dot.className = 'off';
+      const title = document.createElement('span');
+      title.textContent = nameOf(plugin);
+      const note = document.createElement('em');
+      note.textContent = !plugin.name ? 'missing' : !plugin.held ? 'not added' : !plugin.enabled ? 'switched off' : plugin.directory;
+      row.title = plugin.name || plugin.directory;
+      row.append(dot, title, note);
+      return row;
+    }));
+    const hidden = sorted.slice(8);
+    byId('plugin-more').hidden = hidden.length === 0;
+    byId('plugin-more').textContent = showAll ? 'Show fewer' : `+ ${hidden.length} more · ${hidden.map(nameOf).join(', ')}`;
+  }
+
+  function renderVersions() {
+    const tags = byId('tags');
+    // npm adds fields of its own, such as _fromRegistry, beside the tags.
+    const known = Object.fromEntries(Object.entries(state.versions?.distTags || {}).filter(([name]) => !name.startsWith('_')));
+    const key = JSON.stringify([known, state.installed, state.install.running]);
+    if (tags.dataset.key === key) return;
+    tags.dataset.key = key;
+    tags.replaceChildren(...Object.entries(known).map(([name, version]) => {
+      const row = document.createElement('div');
+      row.className = 'ver';
+      const tag = document.createElement('b');
+      tag.textContent = name;
+      const number = document.createElement('span');
+      number.className = 'mono';
+      number.textContent = version;
+      row.append(tag, number);
+      if (version === state.installed) {
+        const mark = document.createElement('span');
+        mark.className = 'tag';
+        mark.textContent = 'Installed';
+        row.append(mark);
+      } else {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn sm primary';
+        button.textContent = 'Install';
+        button.disabled = state.install.running;
+        button.addEventListener('click', () => install(version));
+        row.append(button);
+      }
+      return row;
+    }));
+    byId('versions').replaceChildren(...(state.versions?.list || []).slice().reverse().map((version) => {
+      const option = document.createElement('option');
+      option.value = version;
+      return option;
+    }));
+    if (state.bundled && state.installed && state.bundled !== state.installed && !known[state.bundled]) {
+      notice('install-notice', `This image was built with ${state.bundled}. Type it above to go back to it.`, 'info');
+    } else if (state.versions?.error) {
+      notice('install-notice', `Versions could not be listed: ${state.versions.error}`, 'warn');
+    }
+  }
+
+  function renderFeed(items) {
+    const feed = byId('feed');
+    if (items.length === 0) {
+      const empty = document.createElement('li');
+      empty.innerHTML = '<span class="empty">Nothing yet. Restarts, installs and plugin updates show up here.</span>';
+      return feed.replaceChildren(empty);
+    }
+    feed.replaceChildren(...items.slice(0, 8).map((item) => {
+      const row = document.createElement('li');
+      const dot = document.createElement('span');
+      dot.className = 'ic';
+      dot.dataset.kind = item.kind;
+      const text = document.createElement('span');
+      text.textContent = item.text;
+      if (item.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'sub';
+        detail.textContent = ` · ${item.detail}`;
+        text.append(detail);
+      }
+      const when = document.createElement('time');
+      when.dateTime = item.at;
+      when.title = new Date(item.at).toLocaleString();
+      when.textContent = ago(item.at);
+      row.append(dot, text, when);
+      return row;
+    }));
+  }
+
+  function setMode(next) {
+    mode = next;
+    byId('mode-idle').setAttribute('aria-pressed', String(next === 'idle'));
+    byId('mode-now').setAttribute('aria-pressed', String(next === 'now'));
+    const watching = state && state.restart.watchers > 0;
+    byId('mode-help').textContent = next === 'idle'
+      ? 'Waits until no session is running, then restarts. Open pages reload by themselves.'
+      : watching ? 'Restarts right away. This ends every turn in progress.' : 'Restarts right away. When idle needs the dsh-reload plugin, which is not connected.';
   }
 
   async function refresh() {
-    let state;
     try {
-      state = await (await fetch('/__admin/api/state')).json();
+      state = await (await fetch('/__admin/api/state', { cache: 'no-store' })).json();
     } catch {
       return;
     }
-
-    byId('installed').textContent = state.installed || 'not installed';
-    byId('bundled').textContent = state.bundled || 'not recorded';
-    byId('installed-at').textContent = state.installedAt ? new Date(state.installedAt).toLocaleString() : '-';
-    byId('status').textContent = state.status;
-    byId('status').dataset.state = state.status;
-    byId('open').hidden = state.status !== 'ready';
-    byId('restart').disabled = state.status === 'not installed' || state.install.running;
-
-    // What the image adds to dsh: the plugins the profile holds, and what could not be done.
-    const { commit, plugins, problems } = state.customization;
-    byId('plugins').textContent = !commit ? 'none in this image' : plugins === null ? '-' : `${plugins} from dsh-plugins ${commit.slice(0, 7)}`;
-    byId('problems').textContent = problems.join('\n');
-
-    // The plugins checkout and any restart that is waiting.
-    const checkout = state.plugins;
-    byId('plugins-dir').textContent = checkout.dir;
-    byId('plugins-commit').textContent = checkout.commit ? checkout.commit.slice(0, 7) : 'unknown';
-    byId('plugins-image').textContent = checkout.image ? checkout.image.slice(0, 7) : 'not recorded';
-    if (document.activeElement !== byId('plugins-ref')) byId('plugins-ref').placeholder = checkout.ref;
-    byId('plugins-update-button').disabled = !checkout.updatable || checkout.updating || state.install.running;
-    if (!checkout.updatable && !byId('plugins-notice').textContent) {
-      notice('plugins-notice', 'This checkout is not a git checkout, so it can only change with a rebuild.');
-    }
-    byId('restart-pending').hidden = !state.restart.pending;
-
-    // The image moved on while the volume kept an older install: say so, and offer the way out.
-    const outdated = state.bundled && state.installed && state.bundled !== state.installed;
-    byId('install-bundled').hidden = !outdated;
-    byId('install-bundled').disabled = state.install.running;
-    byId('install-button').disabled = state.install.running;
-
-    const tags = byId('tags');
-    const known = state.versions.distTags || {};
-    if (tags.dataset.tags !== JSON.stringify(known)) {
-      tags.replaceChildren();
-      for (const [name, version] of Object.entries(known)) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'tag';
-        button.innerHTML = `${name} <span></span>`;
-        button.querySelector('span').textContent = version;
-        button.addEventListener('click', () => {
-          byId('version').value = name;
-        });
-        tags.append(button);
-      }
-      tags.dataset.tags = JSON.stringify(known);
-      byId('versions').replaceChildren(...state.versions.list.slice().reverse().map((version) => {
-        const option = document.createElement('option');
-        option.value = version;
-        return option;
-      }));
-      notice('install-notice', state.versions.error ? `Versions could not be listed: ${state.versions.error}` : '');
-    }
-    // Left alone while it is being edited.
-    if (document.activeElement !== byId('registry-url')) byId('registry-url').value = state.registry.effective;
+    render();
   }
 
-  byId('install').addEventListener('submit', async (event) => {
-    event.preventDefault();
+  async function checkRemote(force) {
+    try {
+      const remote = await (await fetch(`/__admin/api/plugins/remote${force ? '?refresh=1' : ''}`, { cache: 'no-store' })).json();
+      if (state) {
+        state.plugins.remote = remote;
+        renderRemote(state.plugins);
+      }
+    } catch {
+      // Shown as unknown on the next refresh.
+    }
+  }
+
+  async function restartNow() {
+    notice('restart-notice', '');
+    try {
+      if (mode === 'idle') {
+        await post('/__admin/api/restart', { when: 'idle' });
+        toast('Restart waiting for idle sessions');
+      } else {
+        byId('restart').disabled = true;
+        const result = await post('/__admin/api/restart', {});
+        if (!result.ok) notice('restart-notice', new Error(`dsh did not start: ${result.reason}`));
+        else toast('dsh restarted');
+      }
+    } catch (error) {
+      notice('restart-notice', error);
+    }
+    refresh();
+  }
+
+  async function install(version) {
     notice('install-notice', '');
     try {
-      await post('/__admin/api/install', { version: byId('version').value.trim() });
+      await post('/__admin/api/install', { version });
     } catch (error) {
       notice('install-notice', error);
     }
-  });
+  }
 
-  byId('install-bundled').addEventListener('click', async () => {
-    try {
-      await post('/__admin/api/install', { version: byId('bundled').textContent });
-    } catch (error) {
-      notice('install-notice', error);
-    }
+  byId('mode-idle').addEventListener('click', () => setMode('idle'));
+  byId('mode-now').addEventListener('click', () => setMode('now'));
+  byId('restart').addEventListener('click', restartNow);
+  byId('top-restart').addEventListener('click', () => {
+    byId('restart-h').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    byId('restart').focus({ preventScroll: true });
   });
-
-  byId('restart').addEventListener('click', async () => {
-    const result = await post('/__admin/api/restart', {});
-    if (!result.ok) notice('install-notice', `dsh did not start: ${result.reason}`);
+  byId('open').addEventListener('click', (event) => {
+    if (byId('open').getAttribute('aria-disabled') === 'true') event.preventDefault();
   });
-
   byId('restart-cancel').addEventListener('click', async () => {
-    await post('/__admin/api/restart/cancel', {}).catch(() => {});
+    await post('/__admin/api/restart/cancel', {}).catch((error) => notice('restart-notice', error));
     refresh();
+  });
+  byId('plugin-more').addEventListener('click', () => {
+    showAll = !showAll;
+    renderPlugins(state.plugins.list || []);
   });
 
   byId('plugins-update').addEventListener('submit', async (event) => {
@@ -267,18 +564,23 @@
     notice('plugins-notice', 'Updating...');
     byId('plugins-update-button').disabled = true;
     try {
-      const ref = byId('plugins-ref').value.trim();
-      // From this page, nothing waits: there is no turn of the person clicking to protect.
-      const hasWatcher = (await (await fetch('/__admin/api/state')).json()).restart.watchers > 0;
-      const result = await post('/__admin/api/plugins/update', { ...(ref ? { ref } : {}), restart: hasWatcher ? 'idle' : 'now' });
-      const short = (sha) => (sha ? sha.slice(0, 7) : 'unknown');
-      if (!result.changed) notice('plugins-notice', `Already at the newest commit of ${result.ref} (${short(result.to)}).`);
+      const ref = byId('plugins-ref-input').value.trim();
+      const when = state.restart.watchers > 0 ? 'idle' : 'now';
+      const result = await post('/__admin/api/plugins/update', { ...(ref ? { ref } : {}), restart: when });
+      if (!result.changed) notice('plugins-notice', `Already at the newest commit of ${result.ref} (${short(result.to)}).`, 'ok');
       else if (result.restart.ok === false) notice('plugins-notice', new Error(`Moved to ${short(result.to)}, but dsh was not restarted: ${result.restart.error}`));
-      else notice('plugins-notice', `Moved from ${short(result.from)} to ${short(result.to)}. ${result.restart.pending ? 'dsh restarts once no session is busy.' : 'dsh is restarting.'}`);
+      else notice('plugins-notice', `Moved from ${short(result.from)} to ${short(result.to)}. ${result.restart.pending ? 'dsh restarts once no session is busy.' : 'dsh is restarting.'}`, 'ok');
+      byId('plugins-ref-input').value = '';
     } catch (error) {
       notice('plugins-notice', error);
     }
-    refresh();
+    await refresh();
+    checkRemote(true);
+  });
+
+  byId('install').addEventListener('submit', (event) => {
+    event.preventDefault();
+    install(byId('version-input').value.trim());
   });
 
   byId('registry').addEventListener('submit', async (event) => {
@@ -286,40 +588,44 @@
     try {
       const result = await post('/__admin/api/registry', { registry: byId('registry-url').value.trim() });
       byId('registry-url').value = result.registry.effective;
-      notice('registry-notice', 'Saved. The next install uses it.');
+      notice('registry-notice', 'Saved. The next install uses it.', 'ok');
     } catch (error) {
       notice('registry-notice', error);
     }
-  });
-
-  byId('registry-default').addEventListener('click', async () => {
-    const result = await post('/__admin/api/registry', { registry: '' });
-    byId('registry-url').value = result.registry.effective;
-    notice('registry-notice', 'The saved address was dropped.');
-  });
-
-  // npm's output arrives as it is written.
-  const events = new EventSource('/__admin/api/events');
-  events.addEventListener('start', (event) => {
-    busy = true;
-    byId('log').textContent = '';
-    append(`Installing @deepseek-ai/dsh@${json(event).version} ...`);
-  });
-  events.addEventListener('log', (event) => append(json(event).line));
-  events.addEventListener('done', (event) => {
-    const { ok, version } = json(event);
-    append(ok ? `Installed dsh ${version}.` : 'The install failed.');
-  });
-  events.addEventListener('boot', (event) => {
-    const { ok, reason } = json(event);
-    append(ok ? 'dsh is running.' : `dsh is not running: ${reason}`);
-    busy = false;
     refresh();
   });
 
-  refresh();
+  // Install output and activity arrive as they happen.
+  const events = new EventSource('/__admin/api/events');
+  events.addEventListener('start', (event) => {
+    installing = true;
+    byId('log').replaceChildren();
+    append(`installing @deepseek-ai/dsh@${json(event).version} ...`);
+    refresh();
+  });
+  events.addEventListener('log', (event) => {
+    const line = json(event).line;
+    append(line, /^error|npm error/i.test(line) ? 'r' : /^installed|removed \d+ telemetry/.test(line) ? 'g' : '');
+  });
+  events.addEventListener('done', (event) => {
+    const { ok, version } = json(event);
+    append(ok ? `installed dsh ${version}` : 'the install failed; the previous version goes back up', ok ? 'g' : 'r');
+  });
+  events.addEventListener('boot', (event) => {
+    const { ok, reason } = json(event);
+    append(ok ? 'dsh is running' : `dsh is not running: ${reason}`, ok ? 'g' : 'r');
+    installing = false;
+    refresh();
+  });
+  events.addEventListener('activity', (event) => {
+    if (!state) return;
+    state.activity = [json(event), ...(state.activity || [])];
+    renderFeed(state.activity);
+  });
+
+  refresh().then(() => checkRemote(false));
   setInterval(() => {
-    if (!busy) refresh();
+    if (!installing) refresh();
   }, 5000);
 </script>
 </body>
