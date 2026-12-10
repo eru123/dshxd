@@ -326,6 +326,10 @@ when the run starts, and the image is built from that version rather than from t
 the release and the image always agree on which dsh they hold. An exact version publishes no
 second tag: `latest` moves only when it is asked for by name.
 
+A version with a pre-release suffix, `0.2.2-rc.5`, becomes a pre-release on GitHub. Its image
+tags are the same as for any other version: `latest` follows npm even when npm's `latest` is a
+release candidate.
+
 The arm64 half is built under emulation, so a run takes a while. Tick `dry_run` on the form, or
 pass `-f dry_run=true`, to build both halves and run the smoke test without pushing anything or
 creating the release.

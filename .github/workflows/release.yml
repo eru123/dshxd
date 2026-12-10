@@ -142,7 +142,8 @@ jobs:
           fi
 
       # The tag is created at the commit that was built. A tag pushed with the workflow's own
-      # token starts no other workflow.
+      # token starts no other workflow. A version with a pre-release suffix, 0.2.2-rc.5, becomes a
+      # pre-release here as well: npm's latest can point at a release candidate.
       - name: Release
         if: inputs.dry_run != true
         env:
@@ -172,5 +173,7 @@ jobs:
             echo
             echo "Built from commit $SHA."
           } > notes.md
-          gh release create "v$EXACT" --target "$SHA" --title "v$EXACT" --notes-file notes.md
+          # In a version number, a pre-release suffix is the hyphen that follows the patch number.
+          if [[ "$EXACT" == *-* ]]; then prerelease=(--prerelease); else prerelease=(); fi
+          gh release create "v$EXACT" --target "$SHA" --title "v$EXACT" --notes-file notes.md "${prerelease[@]}"
           echo "Released dsh $EXACT: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$EXACT" >> "$GITHUB_STEP_SUMMARY"
