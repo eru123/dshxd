@@ -330,7 +330,7 @@ export function createConsole({
   async function route(req, res) {
     const pathname = pathnameOf(req.url || '/');
 
-    // The console is what must be up in this mode; dsh being down is what the page is for.
+    // The console is what must be up; dsh being down is what the page is for.
     if (pathname === '/__health') {
       serveHealth(res, { dsh: status }, true);
       return true;

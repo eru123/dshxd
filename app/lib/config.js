@@ -38,7 +38,7 @@ export function loadConfig(env = process.env) {
     dshPort: port('DSH_PORT', env, 3079),
     // The proxy listens here on every interface; it is the port worth publishing.
     proxyPort: port('PROXY_PORT', env, 3080),
-    // How long dsh gets to start listening before the container gives up.
+    // How long dsh gets to start listening before the start is given up.
     startupTimeoutMs: seconds('DSH_STARTUP_TIMEOUT', env, 120) * 1000,
     // Basic Auth is on only when both values are set.
     username: env.PROXY_USERNAME || '',

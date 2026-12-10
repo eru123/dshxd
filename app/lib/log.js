@@ -1,5 +1,5 @@
 /**
- * Console output prefixed with the UTC time and the name of the writing component.
+ * Console output, each line prefixed with the UTC time and the name of the part that wrote it.
  */
 export function createLogger(scope) {
   const line = (level, message) => `${new Date().toISOString().slice(11, 19)} [${scope}]${level ? ` ${level}` : ''} ${message}`;
