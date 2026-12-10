@@ -383,5 +383,7 @@ admin variant creates that directory only after installing into it.
 
 ## License
 
-DeepSeek Harness is MIT-licensed by DeepSeek. This repository is a private project and grants no
-license for its own contents.
+DeepSeek Harness is MIT-licensed by DeepSeek, and so are the plugins from
+[eru123/dsh-plugins](https://github.com/eru123/dsh-plugins). The dshxd sources are published here
+without a license of their own: they are open to read, and no license is granted for reuse until
+one is added.
