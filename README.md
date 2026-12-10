@@ -137,7 +137,9 @@ The image comes with the plugins from [eru123/dsh-plugins](https://github.com/er
 already in its `web` profile. Between them they turn the UI into SKIDDPH Harness: the mark, the
 name, the favicons and the icons of an installed app, and the wording in dsh's client bundles.
 The others add a dispatcher, session and skill mentions, sidebar tweaks, a usage report, session
-archiving, web search through SearXNG, the SKIDDPH writing style, and the `/apps` path.
+archiving, web search through SearXNG, the SKIDDPH writing style, and the `/apps` path. One takes
+the official DeepSeek provider out, and with it the prompt for a DeepSeek API key on the first
+visit. The Models page then starts with your own providers.
 
 How it is put together:
 
@@ -225,7 +227,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `00a14cc` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `3b278db` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
@@ -292,9 +294,9 @@ The tests run without dsh: they drive the proxy against a stand-in that answers 
 real thing. It takes an image, starts it with Basic Auth on, and checks what is listed above:
 first visit, page, scripts, WebSocket, refusals, what the console reports, the health status the
 container engine reports, and a clean stop. It also checks what the image did to dsh: no telemetry
-package is left, the overlay switches the four rows off, the profile holds the ten plugins, the
-running dsh carries the overlay, and the page and its scripts carry the brand. In
-`EXPECT_DSH_VERSION` it takes a version the image has to contain.
+package is left, the overlay switches the four rows off, the official DeepSeek provider is off, the
+profile holds the eleven plugins, the running dsh carries the overlay, and the page and its scripts
+carry the brand. In `EXPECT_DSH_VERSION` it takes a version the image has to contain.
 
 With podman, build with `podman build --format docker`. In the OCI image format buildah leaves out
 `HEALTHCHECK`, and the image gets no health status. The compose file sets the same check on the
@@ -372,7 +374,7 @@ app/test/                  the tests and the stand-ins they use
 | dsh exits | the proxy keeps running and answers `502` | the console stays up and shows it, and starts dsh again from the page |
 | Variants | `DEV_TOOLS`, with `admin` as one of its values and tools listed in `.build-variants` | none: one image with the tools and the console |
 | `test` variant | adds one of the author's own plugins | not carried over |
-| Plugins | none | the ten plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
+| Plugins | none | the eleven plugins from `eru123/dsh-plugins` built in, at a commit given to the build |
 | Telemetry | on, as dsh ships it | switched off, and the packages removed from the image |
 | Python | `python3`, for compiling native modules | also pip, `venv` and the headers, plus ripgrep and sqlite3 |
 | Workspace | the image's `/app`, where the proxy's own code is | `/workspace` |

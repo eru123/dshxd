@@ -138,6 +138,19 @@ for row in otel session-telemetry-otel desktop-product-telemetry product-analyti
 done
 pass "the overlay switches the four telemetry rows off"
 
+# The built-in bundle that takes the official DeepSeek provider out, as the profile holds it.
+for row in llm-deepseek llm-deepseek-account; do
+  awk -v id="$row" '
+    /^- id: / { found = found || ($0 == "- id: " id); onrow = ($0 == "- id: " id) }
+    onrow && $0 == "  disabled: true" { on = 1 }
+    END { exit !(found && on) }' "$WORK/dump.yml" || fail "the $row row is on, so the official DeepSeek provider is back"
+done
+awk '
+  /^- id: / { onrow = ($0 == "- id: ui-settings-models") }
+  onrow && $0 == "    credentialOnboarding: false" { off = 1 }
+  END { exit !off }' "$WORK/dump.yml" || fail "the first-run prompt for a DeepSeek API key can still open"
+pass "the official DeepSeek provider is off, and its first-run prompt with it"
+
 # Start with Basic Auth on
 "$ENGINE" run -d --name "$NAME" --init -p "127.0.0.1:${PORT}:3080" \
   -e "PROXY_USERNAME=$USER" -e "PROXY_PASSWORD=$PASS" "$IMAGE" >/dev/null
@@ -174,7 +187,7 @@ const dshModules = '/opt/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules';
 const manifest = JSON.parse(readFileSync(`${profile}/package.json`, 'utf8'));
 const plugins = manifest.dsh.profile.bundles.filter((name) => name.startsWith('@local/'));
 const problems = [];
-if (plugins.length !== 10) problems.push(`${plugins.length} plugins in the profile, expected 10`);
+if (plugins.length !== 11) problems.push(`${plugins.length} plugins in the profile, expected 11`);
 for (const name of plugins) {
   try {
     const directory = realpathSync(`${profile}/node_modules/${name}`);
@@ -192,7 +205,7 @@ if (problems.length > 0) console.log(problems.join('\n'));
 process.exit(problems.length === 0 ? 0 : 1);
 EOF
 profile="$("$ENGINE" exec -i "$NAME" node --input-type=module - < "$WORK/profile.mjs" 2>&1)" || fail "the profile: $(printf '%s' "$profile" | tr '\n' ';')"
-pass "the profile holds the 10 built-in plugins, linked into the image"
+pass "the profile holds the 11 built-in plugins, linked into the image"
 
 [ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
 curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"
@@ -252,9 +265,9 @@ curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
 grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the console does not report dsh $REPORTED as installed"
 grep -q '"status":"ready"' "$WORK/state.json" || fail "the console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
 grep -q '"problems":\[\]' "$WORK/state.json" || fail "the console reports a problem: $(grep -o '"problems":\[[^]]*\]' "$WORK/state.json")"
-grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":10," "$WORK/state.json" || fail "the console does not report the 10 built-in plugins"
+grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":11," "$WORK/state.json" || fail "the console does not report the 11 built-in plugins"
 curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the console page was not served"
-pass "the console reports dsh $REPORTED installed and ready with 10 built-in plugins, nothing left undone, and serves its page"
+pass "the console reports dsh $REPORTED installed and ready with 11 built-in plugins, nothing left undone, and serves its page"
 
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.

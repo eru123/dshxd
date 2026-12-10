@@ -9,6 +9,7 @@ import { runCommand } from './npm.js';
 // Directories under the checkout's plugins/, in bundle order: where two of them patch the same
 // row, the later one wins.
 export const BUILTIN_PLUGINS = [
+  'dsh-no-official',
   'dsh-usage',
   'dsh-dispatcher',
   'dsh-skill-mention',

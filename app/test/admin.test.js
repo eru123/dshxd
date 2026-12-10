@@ -227,13 +227,13 @@ test('before dsh starts, telemetry goes and the built-in plugins go into the pro
   const { dependencies, dsh } = JSON.parse(readFileSync(path.join(home, 'profiles', 'web', 'package.json'), 'utf8'));
   assert.deepEqual(
     Object.fromEntries(Object.entries(dependencies).slice(0, 1)),
-    { '@local/dsh-usage': `link:${path.join(pluginsDir, 'plugins', 'dsh-usage')}` },
+    { '@local/dsh-no-official': `link:${path.join(pluginsDir, 'plugins', 'dsh-no-official')}` },
   );
   assert.equal(Object.keys(dependencies).length, BUILTIN_PLUGINS.length);
   assert.deepEqual(dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...BUILTIN_PLUGINS.map((plugin) => `@local/${plugin}`)]);
 
   const { body } = await request('GET', '/__admin/api/state');
-  assert.deepEqual(body.customization, { commit: COMMIT, plugins: 10, problems: [] });
+  assert.deepEqual(body.customization, { commit: COMMIT, plugins: 11, problems: [] });
   assert.equal(body.status, 'ready');
 });
 
@@ -245,7 +245,7 @@ test('a step that cannot be done is shown on the console, and dsh still starts',
   assert.equal(body.status, 'ready');
   assert.equal(body.customization.problems.length, 1);
   assert.match(body.customization.problems[0], /^a core patch failed: .*core-patches\/input-triggers\.mjs exited with status 1\nError: expected exactly one known form$/);
-  assert.equal(body.customization.plugins, 10, 'the step after it still ran');
+  assert.equal(body.customization.plugins, 11, 'the step after it still ran');
 });
 
 test('the registry can be changed, and it is the one npm is pointed at', async () => {

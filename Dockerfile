@@ -84,7 +84,7 @@ RUN apt-get update \
 
 # The plugins the image ships with, at one commit. Each plugin imports dsh's packages the way the
 # Host does, through a node_modules link of its own (plugins.js adds the link where it is missing).
-ARG PLUGINS_REF=00a14ccbc101fafdfc3eadfdc7bde35a32169751
+ARG PLUGINS_REF=3b278dbbb6adeed57b8faa78477a33f7f94c86bb
 RUN git init -q /opt/dsh-plugins \
     && git -C /opt/dsh-plugins remote add origin https://github.com/eru123/dsh-plugins \
     && git -C /opt/dsh-plugins fetch -q --depth 1 origin "${PLUGINS_REF}" \
