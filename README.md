@@ -29,7 +29,8 @@ Then open `http://<host>:3080/`, or `http://<host>:3080/__admin/` for the consol
 downloads about 1.3 GB of packages and takes a few minutes. Later builds reuse those layers as
 long as their inputs are the same. Watch it come up with `docker compose logs -f`.
 
-To run a published image instead of building:
+To run a published image instead of building (the package is private, so [log in to ghcr.io](#releasing) first):
+
 
 ```bash
 docker run -d --name dshxd --init --restart unless-stopped \
@@ -216,6 +217,40 @@ when asked:
 
 The published image is built for `linux/amd64` and `linux/arm64`. The smoke test runs on
 `linux/amd64` only.
+
+## Releasing
+
+A release is one workflow run, started by hand. It resolves the dsh version asked for, refuses a
+version that was released before, builds the image for `linux/amd64` and `linux/arm64`, runs the
+smoke test on the amd64 build, pushes the image to `ghcr.io/eru123/dshxd`, and creates the GitHub
+release with its tag:
+
+```bash
+gh workflow run release.yml -f dsh_version=latest   # or: alpha, next, 0.2.2-rc.5
+gh run list --workflow release.yml                  # then: gh run watch <id>
+```
+
+| `dsh_version` | Image tags pushed        | Release          |
+|---------------|--------------------------|------------------|
+| `latest`      | `0.2.2-rc.5`, `latest`   | `v0.2.2-rc.5`    |
+| `alpha`       | `0.2.3-alpha.4`, `alpha` | `v0.2.3-alpha.4` |
+| `0.2.2-rc.4`  | `0.2.2-rc.4`             | `v0.2.2-rc.4`    |
+
+The table shows what a run would do today. A dist-tag turns into the one version it points at
+when the run starts, and the image is built from that version rather than from the dist-tag, so
+the release and the image always agree on which dsh they hold. An exact version publishes no
+second tag: `latest` moves only when it is asked for by name.
+
+The arm64 half is built under emulation, so a run takes a while. Tick `dry_run` on the form, or
+pass `-f dry_run=true`, to build both halves and run the smoke test without pushing anything or
+creating the release.
+
+The package is private. Pulling it needs a token that can read packages:
+
+```bash
+echo "$TOKEN" | docker login ghcr.io -u YOURNAME --password-stdin
+docker pull ghcr.io/eru123/dshxd:latest
+```
 
 ## Repository layout
 
