@@ -1,15 +1,20 @@
 # dshxd: DeepSeek Harness (dsh) on Debian 13, behind a reverse proxy that makes it reachable
-# from the LAN, with a console for installing and switching dsh versions.
+# from the LAN, with a console for installing and switching dsh versions. The image ships without
+# dsh's telemetry and with the plugins from github.com/eru123/dsh-plugins built in.
 #
 # Build inputs
-#   DSH_VERSION        @deepseek-ai/dsh to install: a dist-tag (latest, next, alpha) or an exact
-#                      version. It is resolved to one exact version during the build.
-#   BASE_IMAGE         Node image both stages use. Debian 13 (trixie) by default.
-#   NPM_REGISTRY       registry used to resolve and download dsh at build time
-#   NPM_ALLOW_SCRIPTS  dependencies allowed to run their install scripts
-#   PNPM_VERSION       pnpm release ("latest" or x.y.z)
-#   UV_VERSION         uv release ("latest" or x.y.z)
-#   VCS_REF            commit the image was built from, recorded as a label
+#   DSH_VERSION          @deepseek-ai/dsh to install: a dist-tag (latest, next, alpha) or an exact
+#                        version. It is resolved to one exact version during the build.
+#   BASE_IMAGE           Node image both stages use. Debian 13 (trixie) by default.
+#   NPM_REGISTRY         registry used to resolve and download dsh at build time
+#   NPM_ALLOW_SCRIPTS    dependencies allowed to run their install scripts
+#   PNPM_VERSION         pnpm release ("latest" or x.y.z)
+#   UV_VERSION           uv release ("latest" or x.y.z)
+#   PLUGINS_REF          commit of eru123/dsh-plugins the built-in plugins come from. A branch
+#                        name works too, but a commit is what makes a rebuild give the same image.
+#   MCP_SEARXNG_VERSION  mcp-searxng release ("latest" or x.y.z), the search server one of the
+#                        plugins starts
+#   VCS_REF              commit the image was built from, recorded as a label
 #
 # dsh needs Node 24.9 or newer.
 
@@ -38,7 +43,7 @@ RUN sh /usr/local/bin/install-dsh.sh "${DSH_VERSION}" "${NPM_ALLOW_SCRIPTS}"
 
 # dsh ships telemetry on OpenTelemetry. Its packages are removed here, in the stage whose files
 # are copied into the image, so that they are in no layer of it. The console switches the rows
-# that mount them off whenever it starts dsh.
+# that mount them off whenever it starts dsh, and repeats the removal for a version it installs.
 # This step refuses, and fails the build, if the dsh being installed has another user of them.
 COPY app/lib/telemetry.js /dshxd/
 RUN node /dshxd/telemetry.js /opt/dsh
@@ -56,10 +61,6 @@ COPY --from=dsh /dsh-version /app/dsh-version
 COPY --from=dsh /opt/dsh /opt/dsh
 ENV PATH=/opt/dsh/bin:${PATH}
 
-WORKDIR /app
-COPY app/ /app/
-RUN chmod +x /app/entrypoint.sh
-
 # Tools for the agent's shell. pnpm is what dsh manages plugins with, and uv runs the uvx-launched
 # MCP servers many plugins use. pnpm's install scripts are left out: they only swap its JavaScript
 # entry point for a native binary, and going through Node is all dsh's plugin management needs.
@@ -74,6 +75,38 @@ RUN apt-get update \
     && curl -LsSf -o /tmp/uv-install.sh "https://astral.sh/uv/${UV_VERSION}/install.sh" \
     && env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh /tmp/uv-install.sh \
     && rm -f /tmp/uv-install.sh
+
+# The plugins the image ships with, at one commit. Each plugin imports dsh's packages the way the
+# Host does, through a node_modules link of its own (plugins.js adds the link where it is missing).
+ARG PLUGINS_REF=00a14ccbc101fafdfc3eadfdc7bde35a32169751
+RUN git init -q /opt/dsh-plugins \
+    && git -C /opt/dsh-plugins remote add origin https://github.com/eru123/dsh-plugins \
+    && git -C /opt/dsh-plugins fetch -q --depth 1 origin "${PLUGINS_REF}" \
+    && git -C /opt/dsh-plugins checkout -q --detach FETCH_HEAD \
+    && git -C /opt/dsh-plugins rev-parse HEAD > /app/plugins-commit \
+    && rm -rf /opt/dsh-plugins/.git
+
+# Two paths from upstream's image, kept so that what was written for it works here: its dsh
+# installation, which the plugins' patch scripts name, and where it keeps global npm packages,
+# from which the searxng plugin starts its search server.
+RUN mkdir -p /usr/local/lib/node_modules/@deepseek-ai \
+    && ln -sfn /opt/dsh/lib/node_modules/@deepseek-ai/dsh /usr/local/lib/node_modules/@deepseek-ai/dsh
+
+ARG MCP_SEARXNG_VERSION=2.13.0
+RUN npm install -g --prefix /usr/local/node-26 --no-audit --no-fund --ignore-scripts "mcp-searxng@${MCP_SEARXNG_VERSION}"
+
+# The proxy's own code comes last among the inputs, so that a change to it rebuilds none of the
+# steps above.
+WORKDIR /app
+COPY app/ /app/
+RUN chmod +x /app/entrypoint.sh
+
+# What the image does to dsh and to a fresh Harness home: the plugins' edits to dsh's client
+# bundles, and the plugins linked into the web profile. The console repeats it for every dsh it
+# starts. The build stops here if any of it fails, since an image without it is not this image.
+# What dsh and pnpm leave behind here describes the build, not the container.
+RUN node /app/bake.js \
+    && rm -rf /root/.dsh/profiles/web/.plugin-manager /tmp/node-compile-cache /tmp/pnpm-store-operation-locks-*
 
 # DSH_TELEMETRY_DISABLED is dsh's own switch for its session telemetry; the console also passes
 # it the overlay that switches every telemetry row off.
@@ -94,7 +127,7 @@ ARG BASE_IMAGE
 ARG DSH_VERSION=latest
 ARG VCS_REF=
 LABEL org.opencontainers.image.title="dshxd" \
-      org.opencontainers.image.description="DeepSeek Harness (dsh) on Debian 13, reachable from the LAN through a built-in reverse proxy, with a console to install and switch dsh versions" \
+      org.opencontainers.image.description="DeepSeek Harness (dsh) on Debian 13 with its telemetry removed and the plugins from eru123/dsh-plugins built in, reachable from the LAN through a built-in reverse proxy, with a console to install and switch dsh versions" \
       org.opencontainers.image.version="${DSH_VERSION}" \
       org.opencontainers.image.base.name="${BASE_IMAGE}" \
       org.opencontainers.image.source="https://github.com/eru123/dshxd" \

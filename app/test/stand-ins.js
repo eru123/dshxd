@@ -6,10 +6,37 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 
-// Invoked as: dsh web --patch <overlay> --port <n> --no-open [extra args]
+// Invoked as: dsh web --patch <overlay> --port <n> --no-open [extra args], or:
+// dsh plugin --profile <name> add <spec>. The plugin command leaves in the profile what dsh's own
+// installer leaves: a link dependency, and the plugin appended to the bundle list.
 export const FAKE_DSH = `#!/usr/bin/env node
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const portOf = () => Number(process.argv[process.argv.indexOf('--port') + 1]);
+if (process.argv[2] === 'plugin') {
+  const profile = path.join(process.env.DSH_HOME, 'profiles', process.argv[process.argv.indexOf('--profile') + 1]);
+  const spec = process.argv[process.argv.indexOf('add') + 1];
+  if (process.env.FAKE_DSH_PLUGIN_LOG) fs.appendFileSync(process.env.FAKE_DSH_PLUGIN_LOG, spec + '\\n');
+  if (process.env.FAKE_DSH_PLUGIN_REFUSES && spec.includes(process.env.FAKE_DSH_PLUGIN_REFUSES)) {
+    console.error('dsh: plugin command failed; refused by the test');
+    process.exit(1);
+  }
+  fs.mkdirSync(profile, { recursive: true });
+  const file = path.join(profile, 'package.json');
+  const manifest = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {
+    name: 'dsh-profile-' + path.basename(profile),
+    private: true,
+    dependencies: {},
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  };
+  const plugin = JSON.parse(fs.readFileSync(path.join(spec.slice('link:'.length), 'package.json')));
+  manifest.dependencies[plugin.name] = spec;
+  manifest.dsh.profile.bundles.push(plugin.name);
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\\n');
+  console.log('+ ' + plugin.name + ' <- ' + spec);
+  process.exit(0);
+}
 if (process.env.FAKE_DSH_EXIT) {
   console.error('fatal: cannot boot');
   process.exit(Number(process.env.FAKE_DSH_EXIT));

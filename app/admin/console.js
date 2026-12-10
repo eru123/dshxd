@@ -3,9 +3,11 @@
 // /__admin/ can always fix that.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { customizeDsh } from '../lib/customize.js';
 import { createLogger } from '../lib/log.js';
 import { installedVersion, startDsh } from '../lib/dsh.js';
 import { DEFAULT_REGISTRY, fetchVersions, installDsh, validRegistry, validVersionSpec } from '../lib/npm.js';
+import { pluginsCommit } from '../lib/plugins.js';
 import { pathnameOf, readJson, sendJson, serveHealth } from '../lib/http.js';
 import { isDocumentRequest } from '../lib/upstream.js';
 
@@ -50,6 +52,8 @@ export function createConsole({
   env = process.env,
   npm = 'npm',
   bundledVersionFile = '/app/dsh-version',
+  // The commit of eru123/dsh-plugins the image was built from.
+  commit = pluginsCommit(),
 }) {
   const dshBin = path.join(config.installDir, 'bin', 'dsh');
   const settingsFile = path.join(config.installDir, '.dshxd', 'state.json');
@@ -88,6 +92,30 @@ export function createConsole({
   let closing = false;
   const dshEnvironment = { ...env, PATH: `${path.dirname(dshBin)}:${env.PATH || ''}` };
 
+  // What the image does to dsh before it starts, as of the last start: the plugins the profile
+  // holds, and anything that could not be done. Null until dsh was started once.
+  const customization = { plugins: null, problems: [] };
+
+  /** The image's own changes to dsh and its profile. A step that fails is shown, not fatal. */
+  async function prepare() {
+    try {
+      const { problems, plugins } = await customizeDsh({
+        installDir: config.installDir,
+        pluginsDir: config.pluginsDir,
+        home: config.home,
+        dsh: dshBin,
+        env: dshEnvironment,
+        log,
+        commit,
+      });
+      customization.plugins = plugins.held;
+      customization.problems = problems;
+    } catch (error) {
+      customization.problems = [error.message];
+      log.error(`dsh was not prepared: ${error.message}`);
+    }
+  }
+
   // Forgets `started` if it is still the current process. Returns whether it was.
   function release(started) {
     if (dsh !== started) return false;
@@ -106,6 +134,12 @@ export function createConsole({
 
     token.reset();
     status = 'starting';
+    await prepare();
+    // The console may have been told to shut down meanwhile, and a start takes long enough.
+    if (closing) {
+      status = 'stopped';
+      return { ok: false, reason: 'shutting down' };
+    }
     let started;
     try {
       started = startDsh({
@@ -249,6 +283,7 @@ export function createConsole({
       status,
       install: { ...job },
       registry: registryInfo(),
+      customization: { commit, ...customization },
     };
   }
 

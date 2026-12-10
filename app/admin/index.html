@@ -65,7 +65,7 @@
     overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .log:empty::before { content: "Install output appears here."; opacity: 0.6; }
-  .notice { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  .notice { margin: 14px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; }
   .notice:empty { display: none; }
   .notice.error { color: var(--bad); }
   code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -86,11 +86,13 @@
       <div><dt>dsh</dt><dd><span id="status" class="badge">...</span></dd></div>
       <div><dt>Bundled with this image</dt><dd id="bundled">-</dd></div>
       <div><dt>Installed at</dt><dd id="installed-at">-</dd></div>
+      <div><dt>Built-in plugins</dt><dd id="plugins">-</dd></div>
     </dl>
     <div class="actions">
       <button id="restart" class="secondary" type="button">Restart dsh</button>
       <button id="install-bundled" type="button" hidden>Install the bundled version</button>
     </div>
+    <p id="problems" class="notice error"></p>
   </section>
 
   <section class="card">
@@ -164,6 +166,11 @@
     byId('status').dataset.state = state.status;
     byId('open').hidden = state.status !== 'ready';
     byId('restart').disabled = state.status === 'not installed' || state.install.running;
+
+    // What the image adds to dsh: the plugins the profile holds, and what could not be done.
+    const { commit, plugins, problems } = state.customization;
+    byId('plugins').textContent = !commit ? 'none in this image' : plugins === null ? '-' : `${plugins} from dsh-plugins ${commit.slice(0, 7)}`;
+    byId('problems').textContent = problems.join('\n');
 
     // The image moved on while the volume kept an older install: say so, and offer the way out.
     const outdated = state.bundled && state.installed && state.bundled !== state.installed;
