@@ -175,7 +175,7 @@ upstream's image keeps global npm packages. The build installs that package ther
 `@local/dsh-github-connector` gives each session its own GitHub profile, picked from a chip beside
 the message box. It keeps its credentials under `~/.dsh/github-connector`, and the host has to
 reach `github.com` and `api.github.com`. Its runner calls `gh`. The plugin declares dsh
-`0.2.2-rc.5` in its `engines` field, so it is tied to that version.
+`>=0.2.2-rc.5 <0.3.0` in its `engines` field, so dsh 0.3 refuses it until that range is widened.
 
 To take a newer commit of the plugins, change `PLUGINS_REF` and rebuild. A new dsh version can
 change the bundles the patch scripts edit. A patch that no longer finds its text fails, which
@@ -289,7 +289,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `67478e8` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `fc88459` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
