@@ -276,6 +276,17 @@ grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":$EXPECTED
 curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the console page was not served"
 pass "the console reports dsh $REPORTED installed and ready with $EXPECTED_PLUGINS built-in plugins, nothing left undone, and serves its page"
 
+# Restarts from inside: the dshxd command reaches the control socket, and dsh-reload watches it.
+watchers=""
+for _ in $(seq 1 30); do
+  watchers="$("$ENGINE" exec "$NAME" dshxd status --json | node -e "let t='';process.stdin.on('data',c=>t+=c).on('end',()=>console.log(JSON.parse(t).restart.watchers))" 2>/dev/null || true)"
+  [ "${watchers:-0}" -ge 1 ] 2>/dev/null && break
+  sleep 1
+done
+[ "${watchers:-0}" -ge 1 ] 2>/dev/null || fail "dsh-reload is not watching the control socket (dshxd status reports ${watchers:-no answer})"
+"$ENGINE" exec "$NAME" dshxd status | grep -q "^dsh .*: ready$" || fail "dshxd status does not report dsh as ready"
+pass "the dshxd command answers, and dsh-reload watches for restart requests"
+
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.
 if [ -z "$("$ENGINE" image inspect -f '{{ if .Config.Healthcheck }}yes{{ end }}' "$IMAGE")" ]; then
