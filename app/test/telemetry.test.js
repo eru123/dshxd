@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { after, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { removeTelemetry } from '../lib/telemetry.js';
 
 // dsh's own package sits at the prefix; everything it depends on sits under the package.
@@ -67,7 +67,7 @@ beforeEach(() => {
   write(`${MODULES}/other/types/index.d.ts`, "declare module '@opentelemetry/api' {}");
 });
 
-after(() => rmSync(sandbox, { recursive: true, force: true }));
+afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
 test('the telemetry packages go, and the packages that only name them stay', async () => {
   const gone = [...TELEMETRY.map((name) => path.join(installDir, MODULES, name)), path.join(installDir, MODULES, '@opentelemetry')];

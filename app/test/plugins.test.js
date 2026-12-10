@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { after, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { BUILTIN_PLUGINS, CORE_PATCHES, installBuiltinPlugins, pluginsCommit, applyCorePatches } from '../lib/plugins.js';
 import { quiet, writeStandIns } from './stand-ins.js';
 
@@ -59,7 +59,7 @@ beforeEach(() => {
   delete process.env.FAKE_PATCH_FAILS;
 });
 
-after(() => rmSync(sandbox, { recursive: true, force: true }));
+afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
 test('the built-in plugins are the ones the image ships, in bundle order', () => {
   assert.equal(new Set(BUILTIN_PLUGINS).size, 10);

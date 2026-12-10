@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { after, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { customizeDsh } from '../lib/customize.js';
 import { CORE_PATCHES } from '../lib/plugins.js';
 import { quiet, writeStandIns } from './stand-ins.js';
@@ -40,7 +40,7 @@ beforeEach(() => {
   for (const script of CORE_PATCHES) write(path.join(pluginsDir, script), "console.log('already in place');");
 });
 
-after(() => rmSync(sandbox, { recursive: true, force: true }));
+afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
 const run = () =>
   customizeDsh({
