@@ -1,6 +1,6 @@
 // The admin console: decides which dsh version is installed, runs it, and sits in front of it
-// with the same proxy the standalone mode uses. It keeps running when dsh is not installed or
-// has stopped, so the page at /__admin/ can always fix that.
+// with the proxy. It keeps running when dsh is not installed or has stopped, so the page at
+// /__admin/ can always fix that.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '../lib/log.js';
@@ -332,7 +332,7 @@ export function createConsole({
 
     // The console is what must be up in this mode; dsh being down is what the page is for.
     if (pathname === '/__health') {
-      serveHealth(res, { mode: 'admin', dsh: status }, true);
+      serveHealth(res, { dsh: status }, true);
       return true;
     }
     if (pathname === '/__admin' || pathname === '/__admin/') {

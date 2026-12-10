@@ -104,7 +104,7 @@ after(async () => {
 test('with nothing installed, the console serves its page and points the way there', async () => {
   const health = await request('GET', '/__health');
   assert.equal(health.status, 200);
-  assert.deepEqual(health.body, { ok: true, mode: 'admin', dsh: 'not installed' });
+  assert.deepEqual(health.body, { ok: true, dsh: 'not installed' });
 
   const redirect = await request('GET', '/');
   assert.equal(redirect.status, 302);

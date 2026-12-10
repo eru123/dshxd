@@ -1,18 +1,17 @@
 #!/bin/sh
-# Starts a container from an image and checks, end to end, that dsh runs behind the proxy: the
-# page loads, a first visit is signed in, the loopback check is unlocked, and a WebSocket opens.
+# Starts a container from an image and checks, end to end, that the console has dsh running
+# behind the proxy: the page loads, a first visit is signed in, the loopback check is unlocked,
+# and a WebSocket opens.
 #
-#   scripts/smoke-test.sh <image> [variant]
+#   scripts/smoke-test.sh <image>
 #
-# variant defaults to the image's org.opencontainers.image.variant label. EXPECT_DSH_VERSION, when
-# set, must match the dsh version in the image.
+# EXPECT_DSH_VERSION, when set, must match the dsh version in the image.
 #
 # Needs a container engine (docker, or podman) and curl. The one check that needs a WebSocket
 # client runs node inside the container under test, so nothing has to be installed on the host.
 set -eu
 
 IMAGE="$1"
-VARIANT="${2:-}"
 PORT="${SMOKE_PORT:-13080}"
 USER="smoke"
 PASS="s3cret-$(id -u)"
@@ -23,7 +22,6 @@ trap '$ENGINE rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 
 ENGINE="${CONTAINER_ENGINE:-$(command -v docker || command -v podman || true)}"
 [ -n "$ENGINE" ] || { echo "smoke-test: no docker or podman found" >&2; exit 2; }
-[ -n "$VARIANT" ] || VARIANT="$("$ENGINE" image inspect -f '{{ index .Config.Labels "org.opencontainers.image.variant" }}' "$IMAGE")"
 
 fail() {
   echo "  FAIL $*" >&2
@@ -74,7 +72,7 @@ request.on('error', () => finish('error'));
 request.end();
 EOF
 
-echo "smoke-test: $IMAGE (variant: ${VARIANT:-unknown})"
+echo "smoke-test: $IMAGE"
 
 # What the image says about itself
 STAMPED="$("$ENGINE" run --rm --entrypoint cat "$IMAGE" /app/dsh-version)"
@@ -85,21 +83,11 @@ if [ -n "${EXPECT_DSH_VERSION:-}" ] && [ "$EXPECT_DSH_VERSION" != "$REPORTED" ];
 fi
 pass "dsh $REPORTED, matching the image stamp${EXPECT_DSH_VERSION:+ and the expected version}"
 
-case "$VARIANT" in
-  slim) TOOLS="" ;;
-  devtools-min) TOOLS="git pnpm uv" ;;
-  devtools | admin) TOOLS="git tmux python3 pnpm uv" ;;
-  *) fail "unknown variant \"$VARIANT\"" ;;
-esac
-if [ -n "$TOOLS" ]; then
-  for tool in $TOOLS; do
-    "$ENGINE" run --rm "$IMAGE" sh -c "command -v $tool" >/dev/null 2>&1 || fail "$TOOLS: $tool is missing"
-  done
-  pass "variant tools present: $TOOLS"
-else
-  "$ENGINE" run --rm "$IMAGE" sh -c 'command -v git || command -v tmux' >/dev/null 2>&1 && fail "slim image carries dev tools"
-  pass "slim image carries no dev tools"
-fi
+TOOLS="git tmux python3 pnpm uv"
+for tool in $TOOLS; do
+  "$ENGINE" run --rm "$IMAGE" sh -c "command -v $tool" >/dev/null 2>&1 || fail "$TOOLS: $tool is missing"
+done
+pass "tools present: $TOOLS"
 
 # Start with Basic Auth on
 "$ENGINE" run -d --name "$NAME" --init -p "127.0.0.1:${PORT}:3080" \
@@ -115,16 +103,14 @@ pass "healthy after ${n}s"
 
 credentials="-u $USER:$PASS"
 
-if [ "$VARIANT" = "admin" ]; then
-  # In this mode the console is what has to be up first; dsh follows a few seconds later.
-  n=0
-  until curl -s -m 30 $credentials "$BASE/__admin/api/state" | grep -q '"status":"ready"'; do
-    n=$((n + 1))
-    [ "$n" -lt 240 ] || fail "dsh did not come up behind the console; $(curl -s -m 30 $credentials "$BASE/__admin/api/state")"
-    sleep 1
-  done
-  pass "dsh is running behind the console"
-fi
+# The console is up first; dsh follows a few seconds later.
+n=0
+until curl -s -m 30 $credentials "$BASE/__admin/api/state" | grep -q '"status":"ready"'; do
+  n=$((n + 1))
+  [ "$n" -lt 240 ] || fail "dsh did not come up behind the console; $(curl -s -m 30 $credentials "$BASE/__admin/api/state")"
+  sleep 1
+done
+pass "dsh is running behind the console"
 
 [ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
 curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"
@@ -172,14 +158,12 @@ pass "a WebSocket without a session is refused"
 websocket "" "$COOKIE" 401 || fail "a WebSocket opened without proxy credentials"
 pass "a WebSocket without proxy credentials is refused"
 
-if [ "$VARIANT" = "admin" ]; then
-  "$ENGINE" exec "$NAME" sh -c 'test -f /app/admin/server.js' || fail "admin variant without the admin console"
-  curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
-  grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the admin console does not report dsh $REPORTED as installed"
-  grep -q '"status":"ready"' "$WORK/state.json" || fail "the admin console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
-  curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the admin page was not served"
-  pass "admin console reports dsh $REPORTED installed and ready, and serves its page"
-fi
+# The console
+curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
+grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the console does not report dsh $REPORTED as installed"
+grep -q '"status":"ready"' "$WORK/state.json" || fail "the console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
+curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the console page was not served"
+pass "the console reports dsh $REPORTED installed and ready, and serves its page"
 
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.

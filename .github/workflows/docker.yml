@@ -1,6 +1,6 @@
-# Builds every variant and runs the smoke test on each. Nothing leaves GitHub unless asked for:
-# images are published to ghcr.io when a tag named after a dsh version is pushed (v0.2.2-rc.5,
-# or vlatest for whichever release "latest" points at), or when the workflow is dispatched with
+# Builds the image and runs the smoke test on it. Nothing leaves GitHub unless asked for: the
+# image is published to ghcr.io when a tag named after a dsh version is pushed (v0.2.2-rc.5, or
+# vlatest for whichever release "latest" points at), or when the workflow is dispatched with
 # "publish" ticked.
 name: docker
 
@@ -16,7 +16,7 @@ on:
         type: string
         default: latest
       publish:
-        description: Push the images to ghcr.io
+        description: Push the image to ghcr.io
         type: boolean
         default: false
 
@@ -45,10 +45,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [slim, devtools-min, devtools, admin]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -78,10 +74,9 @@ jobs:
         with:
           context: .
           load: true
-          tags: dshxd:${{ matrix.variant }}
+          tags: dshxd:smoke
           build-args: |
             DSH_VERSION=${{ steps.plan.outputs.version }}
-            VARIANT=${{ matrix.variant }}
             VCS_REF=${{ github.sha }}
           cache-from: type=gha,scope=dsh
           cache-to: type=gha,mode=max,scope=dsh
@@ -90,14 +85,14 @@ jobs:
         # An exact version has to come back out of the image unchanged.
         env:
           EXPECT_DSH_VERSION: ${{ steps.plan.outputs.exact }}
-        run: scripts/smoke-test.sh dshxd:${{ matrix.variant }} ${{ matrix.variant }}
+        run: scripts/smoke-test.sh dshxd:smoke
 
       - name: Record the dsh version the image was built with
         id: built
         run: |
-          version="$(docker run --rm --entrypoint cat "dshxd:${{ matrix.variant }}" /app/dsh-version)"
+          version="$(docker run --rm --entrypoint cat dshxd:smoke /app/dsh-version)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "${{ matrix.variant }}: dsh $version (asked for ${{ steps.plan.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "dsh $version (asked for ${{ steps.plan.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Log in to ghcr.io
         if: steps.plan.outputs.publish == 'true'
@@ -111,17 +106,14 @@ jobs:
         id: name
         if: steps.plan.outputs.publish == 'true'
         env:
-          VARIANT: ${{ matrix.variant }}
           VERSION: ${{ steps.built.outputs.version }}
           ASKED_FOR: ${{ steps.plan.outputs.version }}
         run: |
           # Registry names have to be lower case.
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dshxd"
-          prefix=""
-          [ "$VARIANT" = slim ] || prefix="$VARIANT-"
-          tags="$image:$prefix$VERSION"
-          # The moving "latest" tags belong to builds that follow the latest release.
-          if [ "$ASKED_FOR" = latest ]; then tags="$tags,$image:${prefix}latest"; fi
+          tags="$image:$VERSION"
+          # The moving "latest" tag belongs to builds that follow the latest release.
+          if [ "$ASKED_FOR" = latest ]; then tags="$tags,$image:latest"; fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
@@ -144,7 +136,6 @@ jobs:
           tags: ${{ steps.name.outputs.tags }}
           build-args: |
             DSH_VERSION=${{ steps.plan.outputs.version }}
-            VARIANT=${{ matrix.variant }}
             VCS_REF=${{ github.sha }}
           cache-from: type=gha,scope=dsh
           cache-to: type=gha,mode=max,scope=dsh

@@ -1,5 +1,5 @@
-// Admin mode, the default for the admin variant. The console at /__admin/ manages the dsh
-// installation and the process behind it, and the proxy serves dsh to the LAN whenever it runs.
+// The dshxd server. The console at /__admin/ manages the dsh installation and the process
+// behind it, and the proxy serves dsh to the LAN whenever it runs.
 import { loadConfig } from '../lib/config.js';
 import { createLogger } from '../lib/log.js';
 import { createLaunchToken } from '../lib/launch-token.js';
