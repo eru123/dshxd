@@ -271,9 +271,10 @@ curl -s -m 30 $credentials "$BASE/__admin/api/state" > "$WORK/state.json"
 grep -q "\"installed\":\"$REPORTED\"" "$WORK/state.json" || fail "the console does not report dsh $REPORTED as installed"
 grep -q '"status":"ready"' "$WORK/state.json" || fail "the console reports dsh as $(sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$WORK/state.json")"
 grep -q '"problems":\[\]' "$WORK/state.json" || fail "the console reports a problem: $(grep -o '"problems":\[[^]]*\]' "$WORK/state.json")"
-grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":12," "$WORK/state.json" || fail "the console does not report the 12 built-in plugins"
+EXPECTED_PLUGINS="$("$ENGINE" exec "$NAME" node -p "require('/opt/dsh-plugins/dshxd.json').plugins.length")"
+grep -q "\"customization\":{\"commit\":\"$PLUGINS_COMMIT\",\"plugins\":$EXPECTED_PLUGINS," "$WORK/state.json" || fail "the console does not report the $EXPECTED_PLUGINS built-in plugins"
 curl -s -m 30 $credentials "$BASE/__admin/" | grep -q '<html' || fail "the console page was not served"
-pass "the console reports dsh $REPORTED installed and ready with 12 built-in plugins, nothing left undone, and serves its page"
+pass "the console reports dsh $REPORTED installed and ready with $EXPECTED_PLUGINS built-in plugins, nothing left undone, and serves its page"
 
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.
