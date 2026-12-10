@@ -55,6 +55,7 @@ if (process.env.FAKE_DSH_HANG) {
       username: process.env.PROXY_USERNAME ?? null,
       token: process.env.DSH_TOKEN ?? null,
       telemetry: process.env.DSH_TELEMETRY_DISABLED ?? null,
+      socket: process.env.DSHXD_SOCKET ?? null,
     }));
   }).listen(port, '127.0.0.1', () => {
     // dsh prints its launch line a moment after its port starts answering.

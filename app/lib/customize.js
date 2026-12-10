@@ -2,7 +2,7 @@
 // out, the plugins' edits to dsh's client bundles in, and the plugins linked into the profile.
 // The build runs it once; the console repeats it whenever it starts dsh, so a version installed
 // from the console ends up the same way.
-import { BUILTIN_PLUGINS, installBuiltinPlugins, pluginsCommit, applyCorePatches } from './plugins.js';
+import { installBuiltinPlugins, pluginsCommit, applyCorePatches, restoreOriginals } from './plugins.js';
 import { removeTelemetry } from './telemetry.js';
 
 /**
@@ -20,7 +20,10 @@ export async function customizeDsh({
   env,
   log,
   commit = pluginsCommit(),
-  plugins = BUILTIN_PLUGINS,
+  plugins,
+  // Put back what earlier patches changed before patching again. The console sets it when the
+  // plugins checkout moved to another commit since the last start.
+  restore = false,
 }) {
   const result = { problems: [], plugins: { commit, held: 0 } };
 
@@ -33,6 +36,10 @@ export async function customizeDsh({
   }
 
   try {
+    if (restore) {
+      const restored = restoreOriginals(installDir);
+      if (restored > 0) log.info(`put back ${restored} patched files of dsh before patching them again`);
+    }
     if (await applyCorePatches({ pluginsDir, env, log })) log.info('branding patches applied to dsh');
   } catch (error) {
     result.problems.push(error.message);

@@ -33,8 +33,11 @@ services:
       - dsh-workspace:/workspace
       # The dsh installation, so that a version installed from the console outlives the container.
       - dsh-install:/opt/dsh
+      # The plugins checkout, so that "Update plugins" outlives the container.
+      - dsh-plugins:/opt/dsh-plugins
 
 volumes:
   dsh-data:
   dsh-workspace:
   dsh-install:
+  dsh-plugins:

@@ -40,6 +40,7 @@ docker run -d --name dshxd --init --restart unless-stopped \
   -v dsh-data:/root/.dsh \
   -v dsh-workspace:/workspace \
   -v dsh-install:/opt/dsh \
+  -v dsh-plugins:/opt/dsh-plugins \
   -e PROXY_USERNAME=yourname -e PROXY_PASSWORD=yourpassword \
   ghcr.io/eru123/dshxd:latest
 ```
@@ -140,12 +141,16 @@ The others add a dispatcher, session and skill mentions, sidebar tweaks, a usage
 archiving, web search through SearXNG, the SKIDDPH writing style, and the `/apps` path. One takes
 the official DeepSeek provider out, and with it the prompt for a DeepSeek API key on the first
 visit. The Models page then starts with your own providers. Another gives each session its own
-GitHub profile.
+GitHub profile. A Files page lists what sessions uploaded, generated and edited, and dsh-reload
+restarts dsh by itself when plugins change.
 
 How it is put together:
 
 - The build checks the repository out at one commit (`PLUGINS_REF`) into `/opt/dsh-plugins`, and
-  records the commit in `/app/plugins-commit`.
+  records the commit in `/app/plugins-commit`. The checkout keeps its git history file, so it can
+  move to a newer commit later (see [Loading plugin changes](#loading-plugin-changes)).
+- The checkout's `dshxd.json` lists the plugins to link, in bundle order, and the patch scripts to
+  run. A checkout without that file gets the list in `app/lib/plugins.js`.
 - Each plugin directory gets a `node_modules` link to dsh's packages, which is how the plugins
   import them.
 - The six patch scripts the repository ships with are run against dsh's client bundles. They edit
@@ -175,6 +180,41 @@ reach `github.com` and `api.github.com`. Its runner calls `gh`. The plugin decla
 To take a newer commit of the plugins, change `PLUGINS_REF` and rebuild. A new dsh version can
 change the bundles the patch scripts edit. A patch that no longer finds its text fails, which
 fails the build. After an install from the console it is shown there instead, and dsh still starts.
+
+## Loading plugin changes
+
+dsh loads plugins when it starts, so a changed or new plugin needs a restart. dshxd does that by
+itself, without anyone opening the console:
+
+- **The control socket.** The console listens on `/run/dshxd/control.sock` (`DSHXD_SOCKET`), which
+  only root inside the container can open. dsh gets its path in `DSHXD_SOCKET`, and so does the
+  agent's shell.
+- **The `dshxd` command.** In the container's shell, an agent's included:
+
+  ```sh
+  dshxd restart --reason "load the new plugin"   # once every session is idle
+  dshxd restart --now                            # right away, ending any turn in progress
+  dshxd restart cancel
+  dshxd plugins update [--ref BRANCH]            # newest commit of the branch, then restart
+  dshxd status
+  ```
+
+- **Waiting for idle sessions.** A restart "when idle" waits for the `dsh-reload` plugin, which
+  can see whether any session is running. It keeps a watch open on the socket, waits until every
+  session has been idle for two seconds, and then asks for the restart. An agent that asks for a
+  restart is running itself, so the restart comes after its reply. Without `dsh-reload`, only a
+  restart "now" is possible.
+- **Pages reload by themselves.** `dsh-reload` shows a bar while a restart waits, with Restart now
+  and Cancel, and reloads open pages once dsh is back. A page loaded during the restart gets a
+  short "Restarting" page that reloads by itself, instead of the console.
+- **Updating the plugins.** The console's Plugins card, or `dshxd plugins update`, fetches the
+  newest commit of a branch (`main` unless one was saved) into `/opt/dsh-plugins`. A checkout with
+  changes of its own is left alone unless the update is forced. Give `/opt/dsh-plugins` a volume
+  (`dsh-plugins` in the compose file) so the update outlives the container. As with `/opt/dsh`, a
+  newer image does not replace what the volume holds; the console shows both commits.
+- **Starting clean.** When the checkout moved to another commit since the last start, the files
+  the patch scripts changed go back to their `.orig` copies before the scripts run again. An
+  edited script then patches the files it was written for.
 
 ## Admin console
 
@@ -220,6 +260,8 @@ Settings come from the environment. Compose reads them from `.env`.
 | `DSH_INSTALL_DIR`      | `/opt/dsh`                    | Where dsh is installed. Mount a volume here.                                 |
 | `DSH_HOME`             | `/root/.dsh`                  | Where dsh keeps its profile and sessions. The built-in plugins go into its `web` profile. |
 | `DSH_PLUGINS_DIR`      | `/opt/dsh-plugins`            | The plugins the image ships with.                                             |
+| `DSH_PLUGINS_REF`      | `main`                        | The branch "Update plugins" follows, until the console saves another.         |
+| `DSHXD_SOCKET`         | `/run/dshxd/control.sock`     | The control socket. Empty switches it off.                                    |
 | `NPM_CONFIG_REGISTRY`  | `https://registry.npmjs.org/` | Registry for installing dsh. A registry saved on the console takes precedence. |
 | `NPM_ALLOW_SCRIPTS`    | the 0.2.x list                | Packages allowed to run install scripts during an install.                   |
 
@@ -233,7 +275,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `b884bbd` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `c84fe02` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
@@ -244,6 +286,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `/root/.dsh`  | Settings, profiles, credentials, and sessions. Mount `dsh-data:/root/.dsh`. The profile links the plugins into the image, so it needs no plugins of its own. |
 | `/workspace`  | The agent's workspace root.                                               |
 | `/opt/dsh`    | The installed dsh. Mount `dsh-install:/opt/dsh`, so that a version installed from the console outlives the container. |
+| `/opt/dsh-plugins` | The plugins checkout. Mount `dsh-plugins:/opt/dsh-plugins`, so that "Update plugins" outlives the container. |
 
 To erase everything dsh remembers, remove the `dsh-data` volume.
 
@@ -286,6 +329,8 @@ address as well.
 - The container log contains dsh's launch line, token included, because dsh prints it.
 - The proxy's password and token are not passed to dsh, so the agent's shell cannot read them.
 - The console installs software into the container. Do not expose it without Basic Auth.
+- The control socket takes no password. Only root in the container can open it, and anything
+  running as root there could stop dsh anyway.
 - The container runs as root, as upstream's does, because the agent installs packages.
 
 ## Building and testing
@@ -363,6 +408,7 @@ app/entrypoint.sh          starts the console, or runs the arguments it was give
 app/healthcheck.js         the container's health check: exit 0 once the server answers on /__health
 app/bake.js                what the image does to dsh and to a fresh Harness home, run by the build
 app/admin/                 the console (console.js), the server entry point (server.js), and the page
+app/bin/dshxd.js           the dshxd command, linked as /usr/local/bin/dshxd
 app/lib/                   the proxy and what it and the console share
 app/test/                  the tests and the stand-ins they use
 ```

@@ -191,7 +191,9 @@ const dshModules = '/opt/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules';
 const manifest = JSON.parse(readFileSync(`${profile}/package.json`, 'utf8'));
 const plugins = manifest.dsh.profile.bundles.filter((name) => name.startsWith('@local/'));
 const problems = [];
-if (plugins.length !== 12) problems.push(`${plugins.length} plugins in the profile, expected 12`);
+// The checkout's dshxd.json lists them.
+const expected = JSON.parse(readFileSync('/opt/dsh-plugins/dshxd.json', 'utf8')).plugins.length;
+if (plugins.length !== expected) problems.push(`${plugins.length} plugins in the profile, expected ${expected}`);
 for (const name of plugins) {
   try {
     const directory = realpathSync(`${profile}/node_modules/${name}`);
@@ -209,7 +211,7 @@ if (problems.length > 0) console.log(problems.join('\n'));
 process.exit(problems.length === 0 ? 0 : 1);
 EOF
 profile="$("$ENGINE" exec -i "$NAME" node --input-type=module - < "$WORK/profile.mjs" 2>&1)" || fail "the profile: $(printf '%s' "$profile" | tr '\n' ';')"
-pass "the profile holds the 12 built-in plugins, linked into the image"
+pass "the profile holds every built-in plugin, linked into the image"
 
 [ "$(status /)" = "401" ] || fail "a request without credentials was not refused"
 curl -s -m 30 -o /dev/null -D - "$BASE/" | grep -qi '^www-authenticate: *basic realm=' || fail "no Basic Auth challenge"

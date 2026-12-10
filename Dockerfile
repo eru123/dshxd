@@ -85,13 +85,15 @@ RUN apt-get update \
 
 # The plugins the image ships with, at one commit. Each plugin imports dsh's packages the way the
 # Host does, through a node_modules link of its own (plugins.js adds the link where it is missing).
-ARG PLUGINS_REF=b884bbdbae9d2e480a5eb3e5075bff775274f640
+# The checkout keeps its .git, so the console can move it to a newer commit later ("Update
+# plugins", or dshxd plugins update). Give /opt/dsh-plugins a volume for that to outlive the
+# container.
+ARG PLUGINS_REF=c84fe02d6d745d0ff09b8b212db2f8a06b505f58
 RUN git init -q /opt/dsh-plugins \
     && git -C /opt/dsh-plugins remote add origin https://github.com/eru123/dsh-plugins \
     && git -C /opt/dsh-plugins fetch -q --depth 1 origin "${PLUGINS_REF}" \
     && git -C /opt/dsh-plugins checkout -q --detach FETCH_HEAD \
-    && git -C /opt/dsh-plugins rev-parse HEAD > /app/plugins-commit \
-    && rm -rf /opt/dsh-plugins/.git
+    && git -C /opt/dsh-plugins rev-parse HEAD > /app/plugins-commit
 
 # Two paths from upstream's image, kept so that what was written for it works here: its dsh
 # installation, which the plugins' patch scripts name, and where it keeps global npm packages,
@@ -107,7 +109,8 @@ RUN npm --cache /tmp/npm-cache install -g --prefix /usr/local/node-26 --no-audit
 # steps above.
 WORKDIR /app
 COPY app/ /app/
-RUN chmod +x /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh /app/bin/dshxd.js \
+    && ln -sfn /app/bin/dshxd.js /usr/local/bin/dshxd
 
 # What the image does to dsh and to a fresh Harness home: the plugins' edits to dsh's client
 # bundles, and the plugins linked into the web profile. The console repeats it for every dsh it

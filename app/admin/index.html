@@ -92,7 +92,24 @@
       <button id="restart" class="secondary" type="button">Restart dsh</button>
       <button id="install-bundled" type="button" hidden>Install the bundled version</button>
     </div>
+    <p id="restart-pending" class="notice" hidden>A restart is waiting for every session to be idle. <button id="restart-cancel" class="secondary" type="button">Cancel it</button></p>
     <p id="problems" class="notice error"></p>
+  </section>
+
+  <section class="card">
+    <h2>Plugins</h2>
+    <dl class="facts">
+      <div><dt>Checkout</dt><dd id="plugins-dir">-</dd></div>
+      <div><dt>Commit</dt><dd id="plugins-commit">-</dd></div>
+      <div><dt>Built with this image</dt><dd id="plugins-image">-</dd></div>
+    </dl>
+    <form id="plugins-update">
+      <label for="plugins-ref">Branch, tag or commit</label>
+      <input id="plugins-ref" placeholder="main" autocomplete="off" spellcheck="false">
+      <button id="plugins-update-button" type="submit">Update plugins</button>
+    </form>
+    <p class="notice">Fetches the newest commit and restarts dsh to load it. The restart waits until no session is busy when the dsh-reload plugin is loaded, and happens right away otherwise. Inside the container, <code>dshxd plugins update</code> does the same.</p>
+    <p id="plugins-notice" class="notice"></p>
   </section>
 
   <section class="card">
@@ -172,6 +189,18 @@
     byId('plugins').textContent = !commit ? 'none in this image' : plugins === null ? '-' : `${plugins} from dsh-plugins ${commit.slice(0, 7)}`;
     byId('problems').textContent = problems.join('\n');
 
+    // The plugins checkout and any restart that is waiting.
+    const checkout = state.plugins;
+    byId('plugins-dir').textContent = checkout.dir;
+    byId('plugins-commit').textContent = checkout.commit ? checkout.commit.slice(0, 7) : 'unknown';
+    byId('plugins-image').textContent = checkout.image ? checkout.image.slice(0, 7) : 'not recorded';
+    if (document.activeElement !== byId('plugins-ref')) byId('plugins-ref').placeholder = checkout.ref;
+    byId('plugins-update-button').disabled = !checkout.updatable || checkout.updating || state.install.running;
+    if (!checkout.updatable && !byId('plugins-notice').textContent) {
+      notice('plugins-notice', 'This checkout is not a git checkout, so it can only change with a rebuild.');
+    }
+    byId('restart-pending').hidden = !state.restart.pending;
+
     // The image moved on while the volume kept an older install: say so, and offer the way out.
     const outdated = state.bundled && state.installed && state.bundled !== state.installed;
     byId('install-bundled').hidden = !outdated;
@@ -226,6 +255,30 @@
   byId('restart').addEventListener('click', async () => {
     const result = await post('/__admin/api/restart', {});
     if (!result.ok) notice('install-notice', `dsh did not start: ${result.reason}`);
+  });
+
+  byId('restart-cancel').addEventListener('click', async () => {
+    await post('/__admin/api/restart/cancel', {}).catch(() => {});
+    refresh();
+  });
+
+  byId('plugins-update').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    notice('plugins-notice', 'Updating...');
+    byId('plugins-update-button').disabled = true;
+    try {
+      const ref = byId('plugins-ref').value.trim();
+      // From this page, nothing waits: there is no turn of the person clicking to protect.
+      const hasWatcher = (await (await fetch('/__admin/api/state')).json()).restart.watchers > 0;
+      const result = await post('/__admin/api/plugins/update', { ...(ref ? { ref } : {}), restart: hasWatcher ? 'idle' : 'now' });
+      const short = (sha) => (sha ? sha.slice(0, 7) : 'unknown');
+      if (!result.changed) notice('plugins-notice', `Already at the newest commit of ${result.ref} (${short(result.to)}).`);
+      else if (result.restart.ok === false) notice('plugins-notice', new Error(`Moved to ${short(result.to)}, but dsh was not restarted: ${result.restart.error}`));
+      else notice('plugins-notice', `Moved from ${short(result.from)} to ${short(result.to)}. ${result.restart.pending ? 'dsh restarts once no session is busy.' : 'dsh is restarting.'}`);
+    } catch (error) {
+      notice('plugins-notice', error);
+    }
+    refresh();
   });
 
   byId('registry').addEventListener('submit', async (event) => {

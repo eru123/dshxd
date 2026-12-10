@@ -53,6 +53,11 @@ export function loadConfig(env = process.env) {
     home: env.DSH_HOME?.trim() || path.join(homedir(), '.dsh'),
     // The plugins the image ships with, checked out at build time.
     pluginsDir: env.DSH_PLUGINS_DIR || '/opt/dsh-plugins',
+    // The branch, tag or commit "Update plugins" follows until the console saves another.
+    pluginsRef: env.DSH_PLUGINS_REF?.trim() || 'main',
+    // Where the console takes restart and update requests from inside the container. Empty
+    // switches the socket off.
+    controlSocket: env.DSHXD_SOCKET === undefined ? '/run/dshxd/control.sock' : env.DSHXD_SOCKET.trim(),
     // Extra arguments appended to `dsh web`.
     dshArgs: splitArgs(env.DSH_ARGS || ''),
     // A launch token given by hand, instead of the one read from dsh's output.

@@ -6,6 +6,7 @@ import { createLaunchToken } from '../lib/launch-token.js';
 import { createUpstream } from '../lib/upstream.js';
 import { createProxyServer } from '../lib/proxy.js';
 import { createConsole } from './console.js';
+import { listenControl } from '../lib/control.js';
 
 const log = createLogger('dshxd');
 const config = loadConfig();
@@ -18,6 +19,17 @@ const token = createLaunchToken(config.token);
 const upstream = createUpstream({ port: config.dshPort, log });
 const admin = createConsole({ config, upstream, token, log });
 const { server } = createProxyServer({ config, upstream, token, route: admin.route });
+
+// The control socket comes up before dsh, which reads its path from DSHXD_SOCKET. A socket that
+// cannot be opened costs restart requests from inside dsh, not the console.
+let closeControl = null;
+if (config.controlSocket) {
+  try {
+    closeControl = await listenControl({ socketPath: config.controlSocket, handler: admin.control, log });
+  } catch (error) {
+    log.error(`the control socket ${config.controlSocket} could not be opened: ${error.message}`);
+  }
+}
 
 server.listen(config.proxyPort, '0.0.0.0', () => {
   const auth = config.authEnabled ? 'Basic Auth on' : 'no authentication';
@@ -32,6 +44,7 @@ server.listen(config.proxyPort, '0.0.0.0', () => {
 
 async function shutdown() {
   await admin.shutdown();
+  await closeControl?.();
   process.exit(0);
 }
 

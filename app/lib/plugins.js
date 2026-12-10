@@ -2,12 +2,14 @@
 // time. This links them into a profile with dsh's own plugin command, so the profile ends up the
 // way the Plugins page leaves it, and runs the scripts that edit dsh's client bundles for the
 // plugins that need those edits.
-import { existsSync, lstatSync, readFileSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { runCommand } from './npm.js';
 
 // Directories under the checkout's plugins/, in bundle order: where two of them patch the same
-// row, the later one wins.
+// row, the later one wins. A checkout that carries dshxd.json names its own list instead (see
+// pluginList), so a plugin added to the repository needs no change here. This list is for an
+// older checkout without that file.
 export const BUILTIN_PLUGINS = [
   'dsh-no-official',
   'dsh-usage',
@@ -37,6 +39,8 @@ export const CORE_PATCHES = [
 
 // Written by the build with the commit the checkout holds.
 const COMMIT_FILE = '/app/plugins-commit';
+// The checkout's own description of what dshxd installs from it.
+const LIST_FILE = 'dshxd.json';
 
 /** The commit of eru123/dsh-plugins the image was built from, or null outside an image build. */
 export function pluginsCommit(file = COMMIT_FILE) {
@@ -45,6 +49,138 @@ export function pluginsCommit(file = COMMIT_FILE) {
   } catch {
     return null;
   }
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit a git checkout of the plugins is at, read from its files so that no git process is
+ * needed. Null when the directory is not a git checkout, or HEAD names a ref that cannot be read.
+ */
+export function checkoutCommit(pluginsDir) {
+  const git = path.join(pluginsDir, '.git');
+  let head;
+  try {
+    head = readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
+  } catch {
+    return null;
+  }
+  if (SHA.test(head)) return head;
+  const ref = head.startsWith('ref: ') ? head.slice(5) : null;
+  if (ref === null) return null;
+  try {
+    const value = readFileSync(path.join(git, ref), 'utf8').trim();
+    if (SHA.test(value)) return value;
+  } catch {
+    // Not a loose ref: it may be packed.
+  }
+  try {
+    for (const line of readFileSync(path.join(git, 'packed-refs'), 'utf8').split('\n')) {
+      const [sha, name] = line.split(' ');
+      if (name === ref && SHA.test(sha)) return sha;
+    }
+  } catch {
+    // No packed refs either.
+  }
+  return null;
+}
+
+/** True when the plugins directory is a git checkout dshxd can update. */
+export const isCheckout = (pluginsDir) => existsSync(path.join(pluginsDir, '.git'));
+
+const stringList = (value) => Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string' && item !== '');
+
+/**
+ * The plugins to install and the patch scripts to run, as the checkout lists them in dshxd.json:
+ * { "plugins": [...directories under plugins/...], "corePatches": [...paths from the root...] }.
+ * Falls back to the lists in this file when the checkout has no such file. A file that is there
+ * but malformed is an error, so a typo cannot quietly drop every plugin.
+ */
+export function pluginList(pluginsDir) {
+  const file = path.join(pluginsDir, LIST_FILE);
+  if (!existsSync(file)) return { plugins: BUILTIN_PLUGINS, corePatches: CORE_PATCHES, source: 'dshxd' };
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`${LIST_FILE} in the plugins checkout is not valid JSON: ${error.message}`);
+  }
+  if (!stringList(parsed?.plugins) || !stringList(parsed?.corePatches)) {
+    throw new Error(`${LIST_FILE} in the plugins checkout needs "plugins" and "corePatches", each a list of names`);
+  }
+  // Each name stays inside the checkout.
+  for (const name of [...parsed.plugins, ...parsed.corePatches]) {
+    if (path.isAbsolute(name) || name.split(/[\\/]/).includes('..')) throw new Error(`${LIST_FILE} names a path outside the checkout: ${name}`);
+  }
+  return { plugins: parsed.plugins, corePatches: parsed.corePatches, source: LIST_FILE };
+}
+
+/**
+ * Puts back every file of dsh's package that a patch script changed, from the copy the script
+ * kept with .orig appended, and removes that copy. The scripts then patch pristine files and keep
+ * a fresh copy. Run before the patches whenever the plugins checkout moved to another commit: an
+ * edited script may no longer recognize what its older version wrote.
+ *
+ * Looks only where the scripts write: dsh's own package and its @deepseek-ai packages, never into
+ * their dependencies. Resolves to the number of files restored.
+ */
+export function restoreOriginals(installDir) {
+  const root = path.join(installDir, 'lib', 'node_modules', '@deepseek-ai', 'dsh');
+  let restored = 0;
+  const walk = (directory, depth) => {
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules') {
+          // Only dsh's own node_modules, and only its @deepseek-ai scope.
+          if (directory === root) walk(path.join(full, '@deepseek-ai'), 0);
+          continue;
+        }
+        if (depth < 8) walk(full, depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith('.orig')) {
+        copyFileSync(full, full.slice(0, -'.orig'.length));
+        unlinkSync(full);
+        restored += 1;
+      }
+    }
+  };
+  walk(root, 0);
+  return restored;
+}
+
+const git = (pluginsDir, args, { env, onLine }) =>
+  runCommand('git', ['-C', pluginsDir, ...args], { env: { ...env, GIT_TERMINAL_PROMPT: '0' }, onLine });
+
+/**
+ * Moves the plugins checkout to the newest commit of `ref` (a branch, tag or commit) on its
+ * origin. Refuses when the checkout has changes of its own, unless `force` is set, since a forced
+ * update throws them away. Resolves to the commit before and after.
+ */
+export async function updatePlugins({ pluginsDir, ref, force = false, env = process.env, log }) {
+  if (!isCheckout(pluginsDir)) throw new Error(`${pluginsDir} is not a git checkout, so it cannot be updated`);
+  if (typeof ref !== 'string' || !/^[\w./-]+$/.test(ref) || ref.startsWith('-')) throw new Error(`"${ref}" is not a branch, tag or commit`);
+  const lines = [];
+  const onLine = (line) => {
+    lines.push(line);
+    log?.info(`[plugins] ${line}`);
+  };
+  const from = checkoutCommit(pluginsDir);
+  if (!force) {
+    const changes = [];
+    await git(pluginsDir, ['status', '--porcelain', '--untracked-files=no'], { env, onLine: (line) => changes.push(line) });
+    if (changes.length > 0) {
+      throw new Error(`the plugins checkout has ${changes.length} changed file(s), so it was not updated. Commit or drop them, or update with force to throw them away`);
+    }
+  }
+  await git(pluginsDir, ['fetch', '--depth', '1', 'origin', ref], { env, onLine });
+  await git(pluginsDir, ['checkout', '--detach', ...(force ? ['--force'] : []), 'FETCH_HEAD'], { env, onLine });
+  return { from, to: checkoutCommit(pluginsDir), output: lines };
 }
 
 /**
@@ -85,10 +221,11 @@ export async function installBuiltinPlugins({
   env,
   log,
   profile = 'web',
-  plugins = BUILTIN_PLUGINS,
+  plugins,
 }) {
   const source = path.join(pluginsDir, 'plugins');
   if (!existsSync(source)) return { added: [], failed: [], held: [] };
+  plugins ??= pluginList(pluginsDir).plugins;
 
   const modules = path.join(installDir, 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules');
   const manifest = path.join(home, 'profiles', profile, 'package.json');
@@ -123,8 +260,9 @@ export async function installBuiltinPlugins({
  * Rejects when one of them fails, which means this dsh version's bundles no longer hold the text
  * it edits. Resolves to false when there is no checkout to run them from.
  */
-export async function applyCorePatches({ pluginsDir, env, log, patches = CORE_PATCHES }) {
+export async function applyCorePatches({ pluginsDir, env, log, patches }) {
   if (!existsSync(pluginsDir)) return false;
+  patches ??= pluginList(pluginsDir).corePatches;
   for (const script of patches) {
     const lines = [];
     try {
