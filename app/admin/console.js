@@ -148,6 +148,7 @@ export function createConsole({
     ...env,
     PATH: `${path.dirname(dshBin)}:${env.PATH || ''}`,
     ...(config.controlSocket ? { DSHXD_SOCKET: config.controlSocket } : {}),
+    ...(config.browserSocket ? { DSH_BROWSER_SOCKET: config.browserSocket } : {}),
   };
 
   // The plugins checkout. It is a git checkout on a volume in the image, so its commit can move

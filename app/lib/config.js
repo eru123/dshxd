@@ -58,6 +58,10 @@ export function loadConfig(env = process.env) {
     // Where the console takes restart and update requests from inside the container. Empty
     // switches the socket off.
     controlSocket: env.DSHXD_SOCKET === undefined ? '/run/dshxd/control.sock' : env.DSHXD_SOCKET.trim(),
+    // Where the dsh-browser plugin listens for the SKIDDPH Browser extension. The proxy forwards
+    // /__browser/ there ahead of Basic Auth; the plugin checks its own paired tokens. Empty
+    // switches the route off.
+    browserSocket: env.DSH_BROWSER_SOCKET === undefined ? '/run/dshxd/browser.sock' : env.DSH_BROWSER_SOCKET.trim(),
     // Extra arguments appended to `dsh web`.
     dshArgs: splitArgs(env.DSH_ARGS || ''),
     // A launch token given by hand, instead of the one read from dsh's output.

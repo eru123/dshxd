@@ -216,6 +216,19 @@ itself, without anyone opening the console:
   the patch scripts changed go back to their `.orig` copies before the scripts run again. An
   edited script then patches the files it was written for.
 
+## Browser control
+
+The dsh-browser plugin lets agents use tabs in your own Chrome through the SKIDDPH Browser
+extension. The extension connects out to the Harness over HTTPS, so a Harness on a server works.
+
+- The proxy forwards `/__browser/` to the plugin's socket (`DSH_BROWSER_SOCKET`) ahead of Basic
+  Auth, because an extension cannot send that login. The plugin accepts only browsers paired with
+  a code from its Browser page, and keeps a hash of each token, not the token.
+- Every other path still needs the login, including any path that only starts like it.
+- When the plugin is not running, `/__browser/` answers 503.
+
+Setup, the agent's tools and the safety rules are in the plugin's README in eru123/dsh-plugins.
+
 ## Admin console
 
 The image serves a console at `/__admin/`. A strip at the top shows dsh's state and uptime, the
@@ -276,6 +289,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `DSH_PLUGINS_DIR`      | `/opt/dsh-plugins`            | The plugins the image ships with.                                             |
 | `DSH_PLUGINS_REF`      | `main`                        | The branch "Update plugins" follows, until the console saves another.         |
 | `DSHXD_SOCKET`         | `/run/dshxd/control.sock`     | The control socket. Empty switches it off.                                    |
+| `DSH_BROWSER_SOCKET`   | `/run/dshxd/browser.sock`     | Where the dsh-browser plugin listens for the Chrome extension. Empty switches `/__browser/` off. |
 | `NPM_CONFIG_REGISTRY`  | `https://registry.npmjs.org/` | Registry for installing dsh. A registry saved on the console takes precedence. |
 | `NPM_ALLOW_SCRIPTS`    | the 0.2.x list                | Packages allowed to run install scripts during an install.                   |
 
@@ -289,7 +303,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `1c9bcac` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `e0e49df` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 

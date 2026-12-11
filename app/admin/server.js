@@ -18,7 +18,7 @@ if (!config.authEnabled) {
 const token = createLaunchToken(config.token);
 const upstream = createUpstream({ port: config.dshPort, log });
 const admin = createConsole({ config, upstream, token, log });
-const { server } = createProxyServer({ config, upstream, token, route: admin.route });
+const { server } = createProxyServer({ config, upstream, token, route: admin.route, browserSocket: config.browserSocket });
 
 // The control socket comes up before dsh, which reads its path from DSHXD_SOCKET. A socket that
 // cannot be opened costs restart requests from inside dsh, not the console.

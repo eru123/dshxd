@@ -287,6 +287,19 @@ done
 "$ENGINE" exec "$NAME" dshxd status | grep -q "^dsh .*: ready$" || fail "dshxd status does not report dsh as ready"
 pass "the dshxd command answers, and dsh-reload watches for restart requests"
 
+# The browser bridge: /__browser/ answers without the Basic Auth login, from the dsh-browser
+# plugin inside dsh, and refuses a browser that is not paired.
+hello=""
+for _ in $(seq 1 30); do
+  hello="$(curl -s -m 30 "$BASE/__browser/hello" || true)"
+  echo "$hello" | grep -q '"ok":true' && break
+  sleep 1
+done
+echo "$hello" | grep -q '"product":"SKIDDPH Harness"' || fail "the browser bridge does not answer at /__browser/hello (got: ${hello:-nothing})"
+[ "$(status /__browser/poll)" = 401 ] || fail "the browser bridge lets an unpaired browser poll"
+[ "$(status /__browserx)" = 401 ] || fail "a path next to /__browser/ skips Basic Auth"
+pass "the browser bridge answers without the login, and only to paired browsers"
+
 # The image's own health check, as the container engine reports it. Docker runs the first probe
 # 30 seconds after the start, so by now it has usually answered.
 if [ -z "$("$ENGINE" image inspect -f '{{ if .Config.Healthcheck }}yes{{ end }}' "$IMAGE")" ]; then
