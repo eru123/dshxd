@@ -303,7 +303,7 @@ Settings come from the environment. Compose reads them from `.env`.
 | `NPM_ALLOW_SCRIPTS`   | the 0.2.x list                | Packages allowed to run install scripts.      |
 | `PNPM_VERSION`        | `12.28.0`                     | pnpm release.                                 |
 | `UV_VERSION`          | `0.13.13`                     | uv release.                                   |
-| `PLUGINS_REF`         | commit `e0e49df` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
+| `PLUGINS_REF`         | commit `900396a` of `eru123/dsh-plugins` | The built-in plugins. A commit is what makes a rebuild give the same image. |
 | `MCP_SEARXNG_VERSION` | `2.13.0`                      | Release of the search server the searxng plugin starts. |
 | `VCS_REF`             | unset                         | Commit the image was built from, kept as a label. |
 
